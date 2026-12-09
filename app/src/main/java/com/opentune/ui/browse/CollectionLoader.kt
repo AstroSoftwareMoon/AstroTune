@@ -13,6 +13,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -35,7 +37,24 @@ internal class CollectionLoader(
     private var job: Job? = null
 
     private var completePreview = _preview.value != null
+    private val _complete = MutableStateFlow(completePreview)
+    /** Whether every page of the list is in: until then the page shows the first ones as they come. */
+    val complete = _complete.asStateFlow()
     init { reload(force = false) }
+
+    /**
+     * The whole list, waiting up to [timeoutMs] for its last pages (asking again if loading
+     * them failed); null when they don't come. Play and shuffle use it, so a long playlist
+     * isn't played from its first hundred songs only.
+     */
+    suspend fun whole(timeoutMs: Long = 25_000): Collection? {
+        if (_complete.value) return _preview.value ?: (_state.value as? UiState.Success)?.data
+        if (_state.value is UiState.Error) reload()
+        return withTimeoutOrNull(timeoutMs) {
+            _complete.first { it }
+            _preview.value ?: (_state.value as? UiState.Success)?.data
+        }
+    }
 
     fun reload(force: Boolean = true) {
         job?.cancel()
@@ -45,6 +64,7 @@ internal class CollectionLoader(
                 if (_preview.value == null) {
                     _preview.value = cached()
                     completePreview = _preview.value != null
+                    if (completePreview) _complete.value = true
                 }
                 val current = _preview.value
                 if (!force && current != null && fresh()) {
@@ -57,6 +77,7 @@ internal class CollectionLoader(
                 val complete = fetch { if (!keepComplete) _preview.value = it }
                 _preview.value = complete
                 completePreview = true
+                _complete.value = true
                 _state.value = UiState.Success(complete)
             } catch (e: CancellationException) {
                 throw e

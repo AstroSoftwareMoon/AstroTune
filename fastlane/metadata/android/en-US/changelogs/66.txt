@@ -1,0 +1,1 @@
+AstroTune 2.0.6: shuffle and play use the whole playlist, not just its first hundred songs.

@@ -23,6 +23,10 @@ Reproductor de música **sin cuenta, sin ubicación, sin micrófono, sin anuncio
 | 🍎 macOS Apple Silicon (M1 o superior) | `*-macos-apple-silicon.dmg` |
 | 🍎 macOS Intel | `*-macos-intel.dmg` |
 
+## 🛠️ 2.0.6
+
+- **Aleatorio de verdad en listas largas**: al abrir una lista, la app enseña primero las 100 primeras canciones mientras carga el resto, y si le dabas a aleatorio (o a reproducir) en ese momento solo entraban esas 100, que se repetían una y otra vez. Ahora espera a tener la lista entera (unos segundos como mucho, con el aviso "Cargando la lista entera…") y baraja todas.
+
 ## 🛠️ 2.0.5
 
 - **Firma fija**: desde esta versión, las siguientes se instalan encima sin perder nada. Esta última vez hay que desinstalar antes (exporta tus datos en Ajustes → Descargas y almacenamiento → Copia de seguridad).

@@ -878,14 +878,28 @@ fun CollectionScreen(
             pageActions.alsoOnPlay { com.opentune.data.history.ListenedCollections.played(browseId, c.title, c.subtitle, c.thumbnailUrl) }
         } ?: pageActions
     }
-    val shown = remember(loaded, query, order) {
-        val songs = loaded?.songs.orEmpty()
+    fun arrange(songs: List<Song>): List<Song> {
         val q = query.trim()
         val found = if (q.isEmpty()) songs else songs.filter { it.title.contains(q, ignoreCase = true) || it.artist.contains(q, ignoreCase = true) }
-        when (order) {
+        return when (order) {
             ListOrder.DEFAULT -> found
             ListOrder.A_TO_Z -> found.sortedBy { it.title.lowercase() }
             ListOrder.Z_TO_A -> found.sortedByDescending { it.title.lowercase() }
+        }
+    }
+    val shown = remember(loaded, query, order) { arrange(loaded?.songs.orEmpty()) }
+    // Play, shuffle and smart shuffle take the whole list. A long playlist shows its first hundred
+    // songs while the rest load; started then, only those hundred were shuffled and looped, and
+    // the rest never played. So they wait for the last pages (a few seconds at most).
+    val wholeScope = androidx.compose.runtime.rememberCoroutineScope()
+    val wholeContext = androidx.compose.ui.platform.LocalContext.current
+    val complete by loader.complete.collectAsState()
+    fun withWhole(fallback: List<Song>, start: (List<Song>) -> Unit) {
+        if (complete) { start(fallback); return }
+        com.opentune.data.Pills.info(com.opentune.i18n.Tr.t("Loading the whole list…"), wholeContext)
+        wholeScope.launch {
+            val all = loader.whole()?.songs?.let(::arrange)?.takeIf { it.isNotEmpty() }
+            start(all ?: fallback)
         }
     }
     if (moreOpen && loaded != null) ListMoreSheet(loaded, isAlbum, actions, onRefresh = { loader.reload() }, onDismiss = { moreOpen = false })
@@ -1009,9 +1023,9 @@ fun CollectionScreen(
                                         ListPlayRow(
                                             enabled = c.songs.isNotEmpty(),
                                             saved = saved || accountSaved.saved,
-                                            onPlay = { actions.playAll(shown.ifEmpty { c.songs }, 0, false, c.title) },
-                                            onShuffle = { actions.playAll(shown.ifEmpty { c.songs }, 0, true, c.title) },
-                                            onSmartShuffle = { actions.smartShuffle(shown.ifEmpty { c.songs }, c.title) },
+                                            onPlay = { withWhole(shown.ifEmpty { c.songs }) { actions.playAll(it, 0, false, c.title) } },
+                                            onShuffle = { withWhole(shown.ifEmpty { c.songs }) { actions.playAll(it, 0, true, c.title) } },
+                                            onSmartShuffle = { withWhole(shown.ifEmpty { c.songs }) { actions.smartShuffle(it, c.title) } },
                                             onSave = when {
                                                 accountSaved.saved && !saved -> accountSaved.ask
                                                 inAccount && !saved -> null
@@ -1032,7 +1046,12 @@ fun CollectionScreen(
                             itemsIndexed(paged, key = { i, song -> "$i:${song.videoId}" }) { i, song ->
                                 SongListItem(
                                     song = song,
-                                    onClick = { actions.playAll(shown, i, false, c.title) },
+                                    onClick = {
+                                        withWhole(shown) { all ->
+                                            val at = if (all.getOrNull(i)?.videoId == song.videoId) i else all.indexOfFirst { it.videoId == song.videoId }.coerceAtLeast(0)
+                                            actions.playAll(all, at, false, c.title)
+                                        }
+                                    },
                                     isCurrent = song.videoId == actions.currentVideoId,
                                     isPlaying = actions.isPlaying,
                                     leading = if (isAlbum) {

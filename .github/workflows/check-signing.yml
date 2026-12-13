@@ -1,0 +1,38 @@
+name: Comprobar firma
+
+# Says whether the three signing secrets are in place and fit together,
+# without ever printing them.
+on:
+  workflow_dispatch:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - name: Check
+        env:
+          KEYSTORE_B64: ${{ secrets.ASTROTUNE_KEYSTORE_B64 }}
+          PASSWORD: ${{ secrets.ASTROTUNE_KEYSTORE_PASSWORD }}
+          ALIAS: ${{ secrets.ASTROTUNE_KEY_ALIAS }}
+        run: |
+          ok=1
+          [ -n "$KEYSTORE_B64" ] && echo "ASTROTUNE_KEYSTORE_B64: puesto" || { echo "ASTROTUNE_KEYSTORE_B64: FALTA"; ok=0; }
+          [ -n "$PASSWORD" ] && echo "ASTROTUNE_KEYSTORE_PASSWORD: puesto" || { echo "ASTROTUNE_KEYSTORE_PASSWORD: FALTA"; ok=0; }
+          [ -n "$ALIAS" ] && echo "ASTROTUNE_KEY_ALIAS: puesto" || { echo "ASTROTUNE_KEY_ALIAS: FALTA"; ok=0; }
+          if [ "$ok" = 1 ]; then
+            echo "$KEYSTORE_B64" | tr -d ' \n\r' | base64 -d > "$RUNNER_TEMP/k.jks" || { echo "La clave no es base64 válido (¿se copió entera?)"; exit 1; }
+            if keytool -list -keystore "$RUNNER_TEMP/k.jks" -storepass "$PASSWORD" -alias "$ALIAS" >/dev/null 2>&1; then
+              echo "FIRMA_OK"
+              keytool -list -v -keystore "$RUNNER_TEMP/k.jks" -storepass "$PASSWORD" -alias "$ALIAS" 2>/dev/null | grep "SHA256:"
+            else
+              echo "La clave, la contraseña o el alias no encajan"; exit 1
+            fi
+          else
+            exit 1
+          fi

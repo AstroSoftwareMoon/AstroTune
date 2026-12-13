@@ -165,7 +165,7 @@ class CastMirror(private val context: Context, private val player: Player, priva
         val r = receiver ?: return
         val have = deviceQueue.toSet()
         val missing = upcoming(AHEAD).filter { it.mediaId !in have }
-        upcoming(1).firstOrNull()?.let { Cast.warm(it) }
+        upcoming(1).firstOrNull()?.let { next -> scope.launch { runCatching { Cast.warm(next) } } }
         if (missing.isEmpty()) return
         deviceQueue += missing.map { it.mediaId }
         scope.launch {

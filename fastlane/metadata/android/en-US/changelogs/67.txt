@@ -1,0 +1,1 @@
+AstroTune 2.0.7: signed with AstroTune's own fixed key; from now on updates install over the app and keep your library.

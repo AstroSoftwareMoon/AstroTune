@@ -23,13 +23,17 @@ Reproductor de música **sin cuenta, sin ubicación, sin micrófono, sin anuncio
 | 🍎 macOS Apple Silicon (M1 o superior) | `*-macos-apple-silicon.dmg` |
 | 🍎 macOS Intel | `*-macos-intel.dmg` |
 
+## 🛠️ 2.0.7
+
+- **Firma fija de AstroTune**: desde esta versión, las siguientes se instalan encima sin perder nada. Esta última vez hay que desinstalar la anterior (exporta antes tus datos en Ajustes → Descargas y almacenamiento → Copia de seguridad, e impórtalos después).
+- Fuera la última nota que invitaba a dar estrella o apoyar a OpenTune.
+
 ## 🛠️ 2.0.6
 
 - **Aleatorio de verdad en listas largas**: al abrir una lista, la app enseña primero las 100 primeras canciones mientras carga el resto, y si le dabas a aleatorio (o a reproducir) en ese momento solo entraban esas 100, que se repetían una y otra vez. Ahora espera a tener la lista entera (unos segundos como mucho, con el aviso "Cargando la lista entera…") y baraja todas.
 
 ## 🛠️ 2.0.5
 
-- **Firma fija**: desde esta versión, las siguientes se instalan encima sin perder nada. Esta última vez hay que desinstalar antes (exporta tus datos en Ajustes → Descargas y almacenamiento → Copia de seguridad).
 - **Aviso de nueva versión una sola vez**: cuando sale una versión en GitHub te avisa una vez (notificación o aviso en la app); luego queda en Ajustes → Acerca de → Actualizaciones.
 
 ## 🛠️ 2.0.4
@@ -70,4 +74,4 @@ Reproductor de música **sin cuenta, sin ubicación, sin micrófono, sin anuncio
 
 ## ⚠️ Importante
 
-Las builds no llevan certificado de pago: **Windows SmartScreen** y **macOS Gatekeeper** pueden avisar (en macOS: clic derecho → Abrir). Los APK de Android llevan una firma fija de AstroTune desde la 2.0.5: se actualizan encima sin perder datos. Alexa no admite emisión directa: úsala como altavoz Bluetooth.
+Las builds no llevan certificado de pago: **Windows SmartScreen** y **macOS Gatekeeper** pueden avisar (en macOS: clic derecho → Abrir). Los APK de Android llevan una firma fija de AstroTune desde la 2.0.7: se actualizan encima sin perder datos. Alexa no admite emisión directa: úsala como altavoz Bluetooth.

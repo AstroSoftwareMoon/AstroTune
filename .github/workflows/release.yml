@@ -41,7 +41,7 @@ jobs:
           KEYSTORE_B64: ${{ secrets.ASTROTUNE_KEYSTORE_B64 }}
         run: |
           if [ -n "$KEYSTORE_B64" ]; then
-            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/astrotune.jks"
+            echo "$KEYSTORE_B64" | tr -d ' \n\r' | base64 -d > "$RUNNER_TEMP/astrotune.jks"
             echo "OPENTUNE_KEYSTORE=$RUNNER_TEMP/astrotune.jks" >> "$GITHUB_ENV"
           else
             echo "::warning::No ASTROTUNE_KEYSTORE_B64 secret: APKs are signed with a throwaway key and won't update over the installed app."

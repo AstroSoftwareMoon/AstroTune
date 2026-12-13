@@ -240,6 +240,69 @@ class CastTest {
         }
     }
 
+    /**
+     * The device gets the song with its neighbours as its own queue, and when it moves on by
+     * itself (its buttons, "Hey Google, next song") the report names the song it's on.
+     */
+    @Test fun chromecastQueueFollowsTheDevice() {
+        val server = ServerSocket(0)
+        val loaded = Collections.synchronizedList(mutableListOf<org.json.JSONObject>())
+        var push: ((org.json.JSONObject) -> Unit)? = null
+        thread(isDaemon = true) {
+            val sock = server.accept()
+            val input = java.io.DataInputStream(sock.getInputStream())
+            val output = java.io.DataOutputStream(sock.getOutputStream())
+            fun write(source: String, destination: String, ns: String, json: org.json.JSONObject) {
+                val bytes = CastFrames.encode(source, destination, ns, json.toString())
+                synchronized(output) { output.writeInt(bytes.size); output.write(bytes); output.flush() }
+            }
+            val app = org.json.JSONObject().put("appId", "CC1AD845").put("transportId", "web-5").put("sessionId", "s-1")
+            runCatching {
+                while (true) {
+                    val frame = CastFrames.decode(ByteArray(input.readInt()).also(input::readFully))
+                    val json = org.json.JSONObject(frame.payload!!)
+                    val id = json.optInt("requestId")
+                    when (json.getString("type")) {
+                        "LAUNCH", "GET_STATUS" -> if (frame.namespace.endsWith("receiver")) write(frame.destination, frame.source, frame.namespace,
+                            org.json.JSONObject().put("type", "RECEIVER_STATUS").put("requestId", id).put("status", org.json.JSONObject().put("applications", org.json.JSONArray().put(app))))
+                        "QUEUE_LOAD" -> {
+                            loaded += json
+                            val items = json.getJSONArray("items")
+                            val list = org.json.JSONArray()
+                            for (i in 0 until items.length()) list.put(org.json.JSONObject().put("itemId", i + 1).put("media", items.getJSONObject(i).getJSONObject("media")))
+                            val start = json.getInt("startIndex")
+                            write(frame.destination, frame.source, frame.namespace, org.json.JSONObject().put("type", "MEDIA_STATUS").put("requestId", id)
+                                .put("status", org.json.JSONArray().put(org.json.JSONObject().put("mediaSessionId", 7).put("playerState", "PLAYING")
+                                    .put("currentTime", 0.0).put("currentItemId", start + 1).put("items", list))))
+                            push = { status -> write("web-5", frame.source, frame.namespace, status) }
+                        }
+                    }
+                }
+            }
+        }
+        val cast = Chromecast("Salón", "127.0.0.1", server.localPort, plain = true)
+        fun media(id: String) = CastMedia(id, "http://phone/s/$id.m4a", "audio/mp4", id, "A", null, null, 200_000)
+        try {
+            runBlocking {
+                cast.connect()
+                cast.loadQueue(media("before"), media("now"), listOf(media("next"), media("after")), 0, play = true)
+            }
+            val sent = loaded.single()
+            assertEquals(4, sent.getJSONArray("items").length())
+            assertEquals(1, sent.getInt("startIndex"))
+            assertEquals("now", cast.status.value.mediaId)
+            // The device skips on by itself: its report names only its own queue item.
+            push!!(org.json.JSONObject().put("type", "MEDIA_STATUS").put("requestId", 0)
+                .put("status", org.json.JSONArray().put(org.json.JSONObject().put("mediaSessionId", 7).put("playerState", "BUFFERING").put("currentTime", 0.0).put("currentItemId", 3))))
+            val deadline = System.currentTimeMillis() + 5_000
+            while (System.currentTimeMillis() < deadline && cast.status.value.mediaId != "next") Thread.sleep(50)
+            assertEquals("next", cast.status.value.mediaId)
+        } finally {
+            cast.close()
+            server.close()
+        }
+    }
+
     private fun mediaStatus(requestId: Int, state: String, position: Double) = org.json.JSONObject()
         .put("type", "MEDIA_STATUS")
         .put("requestId", requestId)

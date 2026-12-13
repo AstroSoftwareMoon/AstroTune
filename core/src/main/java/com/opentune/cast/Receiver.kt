@@ -12,6 +12,17 @@ interface Receiver {
 
     /** Loads [media] and starts it at [positionMs], playing or paused. */
     suspend fun load(media: CastMedia, positionMs: Long, play: Boolean)
+
+    /**
+     * Loads [media] with the songs either side of it, so the device's own controls (its
+     * buttons, its screen, "Hey Google, next song") can move along the queue. A receiver
+     * without a queue just loads [media].
+     */
+    suspend fun loadQueue(previous: CastMedia?, media: CastMedia, next: List<CastMedia>, positionMs: Long, play: Boolean) =
+        load(media, positionMs, play)
+
+    /** Adds [more] at the end of the device's queue, where it has one. */
+    suspend fun append(more: List<CastMedia>) {}
     suspend fun play()
     suspend fun pause()
     suspend fun seek(positionMs: Long)

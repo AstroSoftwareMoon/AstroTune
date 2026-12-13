@@ -38,6 +38,12 @@ class CastMirror(private val context: Context, private val player: Player, priva
     /** How many times the playing song has been reloaded on the device after it stalled or failed. */
     private var retries = 0
     private var retriesFor: String? = null
+    /** The songs given to the device as its own queue, in order, by id. */
+    private val deviceQueue = mutableListOf<String>()
+    /** The song the device last said it was on. */
+    private var deviceAt: String? = null
+    /** Set when the device dropped the session on its own, so the phone pauses instead of playing aloud. */
+    private var lost = false
 
     val active: Boolean get() = receiver != null
 
@@ -69,6 +75,19 @@ class CastMirror(private val context: Context, private val player: Player, priva
         player.removeListener(this)
         receiver = null
         loadedId = null
+        deviceAt = null
+        deviceQueue.clear()
+        if (lost) {
+            // The speaker went away by itself (stopped from it, or out of reach): the phone takes
+            // the place it had but stays paused, rather than suddenly playing aloud, or playing
+            // along with a speaker that may still be finishing the song.
+            lost = false
+            waiting = false
+            player.pause()
+            if (resume && last.mediaId == player.currentMediaItem?.mediaId && last.positionKnown) player.seekTo(last.positionNow())
+            DspAudioProcessor.silenced = false
+            return
+        }
         DspAudioProcessor.silenced = false
         if (resume && last.mediaId == player.currentMediaItem?.mediaId && last.state in listOf(RemoteState.PLAYING, RemoteState.PAUSED)) {
             player.seekTo(last.positionNow())
@@ -103,10 +122,65 @@ class CastMirror(private val context: Context, private val player: Player, priva
                 Cast.say(com.opentune.i18n.Tr.f("Can't cast {0}", item.mediaMetadata.title ?: com.opentune.i18n.Tr.t("this song")))
                 return@launch
             }
-            r.load(media, positionMs, play)
+            // The songs either side go with it, so the device's own buttons, its screen and
+            // "Hey Google, next song" can move along the queue (the phone follows).
+            val previous = previousItem()?.let { Cast.mediaFor(context, it, r) }
+            val next = upcoming(AHEAD).mapNotNull { Cast.mediaFor(context, it, r) }
+            deviceQueue.clear()
+            deviceQueue += listOfNotNull(previous?.id) + media.id + next.map { it.id }
+            deviceAt = media.id
+            runCatching { r.loadQueue(previous, media, next, positionMs, play) }
             // The next song's stream is looked up now, so skipping to it doesn't wait for that.
             nextItem()?.let { Cast.warm(it) }
         }
+    }
+
+    private fun previousItem(): MediaItem? {
+        val i = player.previousMediaItemIndex
+        return if (i == androidx.media3.common.C.INDEX_UNSET) null else player.getMediaItemAt(i)
+    }
+
+    /** The next [n] songs the phone will play, in order. */
+    private fun upcoming(n: Int): List<MediaItem> {
+        val timeline = player.currentTimeline
+        if (timeline.isEmpty) return emptyList()
+        val out = ArrayList<MediaItem>(n)
+        var i = player.currentMediaItemIndex
+        repeat(n) {
+            i = timeline.getNextWindowIndex(i, Player.REPEAT_MODE_OFF, player.shuffleModeEnabled)
+            if (i == androidx.media3.common.C.INDEX_UNSET) return out
+            out += player.getMediaItemAt(i)
+        }
+        return out
+    }
+
+    /** The song after [id] in the device's own queue. */
+    private fun deviceNextAfter(id: String?): String? {
+        val at = deviceQueue.indexOf(id ?: return null)
+        return if (at < 0) null else deviceQueue.getOrNull(at + 1)
+    }
+
+    /** Keeps a couple of songs queued on the device ahead of the one playing. */
+    private fun topUp() {
+        val r = receiver ?: return
+        val have = deviceQueue.toSet()
+        val missing = upcoming(AHEAD).filter { it.mediaId !in have }
+        upcoming(1).firstOrNull()?.let { Cast.warm(it) }
+        if (missing.isEmpty()) return
+        deviceQueue += missing.map { it.mediaId }
+        scope.launch {
+            val media = missing.mapNotNull { Cast.mediaFor(context, it, r) }
+            runCatching { r.append(media) }
+        }
+    }
+
+    /** Where [id] is in the phone's queue, nearest first. */
+    private fun indexOf(id: String): Int? {
+        val next = player.nextMediaItemIndex
+        if (next != androidx.media3.common.C.INDEX_UNSET && player.getMediaItemAt(next).mediaId == id) return next
+        val previous = player.previousMediaItemIndex
+        if (previous != androidx.media3.common.C.INDEX_UNSET && player.getMediaItemAt(previous).mediaId == id) return previous
+        return (0 until player.mediaItemCount).firstOrNull { player.getMediaItemAt(it).mediaId == id }
     }
 
     private fun nextItem(): MediaItem? {
@@ -126,8 +200,18 @@ class CastMirror(private val context: Context, private val player: Player, priva
     }
 
     override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-        if (mediaItem == null || mediaItem.mediaId == loadedId && reason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT) {
-            if (mediaItem != null) send { seek(0) }
+        if (mediaItem == null) return
+        if (mediaItem.mediaId == loadedId) {
+            // Already on the device: the phone followed it there, or the song repeats.
+            if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT) send { seek(0) }
+            topUp()
+            return
+        }
+        // The song ended on the phone's clock and the device has the next one queued: it moves on
+        // by itself, without a gap, rather than being told to load what it already has.
+        if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO && deviceNextAfter(deviceAt ?: loadedId) == mediaItem.mediaId) {
+            loadedId = mediaItem.mediaId
+            topUp()
             return
         }
         load(mediaItem, 0, player.playWhenReady || waiting)
@@ -149,12 +233,28 @@ class CastMirror(private val context: Context, private val player: Player, priva
     private fun onRemote(s: RemoteStatus) {
         val r = receiver ?: return
         if (s.state == RemoteState.GONE) {
+            lost = true
             Cast.lost(r)
             return
         }
-        val current = player.currentMediaItem?.mediaId
-        if (s.mediaId != null && s.mediaId != current) return
+        var current = player.currentMediaItem?.mediaId
         val settling = SystemClock.elapsedRealtime() - commandAt < SETTLE_MS
+        val moved = s.mediaId != null && s.mediaId != deviceAt
+        if (s.mediaId != null) deviceAt = s.mediaId
+        // The device moved along its own queue (a song's end, its buttons, its screen, "Hey Google,
+        // next song"): the phone follows it there instead of pulling it back.
+        if (moved && s.mediaId != current && !settling && s.mediaId in deviceQueue &&
+            s.state in listOf(RemoteState.PLAYING, RemoteState.BUFFERING, RemoteState.LOADING, RemoteState.PAUSED)
+        ) {
+            val target = indexOf(s.mediaId!!)
+            if (target != null) {
+                loadedId = s.mediaId
+                follow { player.seekTo(target, 0) }
+                topUp()
+                current = player.currentMediaItem?.mediaId
+            }
+        }
+        if (s.mediaId != null && s.mediaId != current) return
         when (s.state) {
             RemoteState.LOADING, RemoteState.BUFFERING -> {
                 if (player.playWhenReady) {
@@ -193,7 +293,13 @@ class CastMirror(private val context: Context, private val player: Player, priva
             // Paused on the device itself, by its remote.
             RemoteState.PAUSED -> if (player.playWhenReady && !settling && !waiting) follow { player.pause() }
             RemoteState.FINISHED -> if (!settling) {
-                if (player.hasNextMediaItem()) player.seekToNextMediaItem() else follow { player.pause() }
+                val next = nextItem()
+                when {
+                    next == null -> follow { player.pause() }
+                    // The device goes on to it by itself, already queued.
+                    deviceNextAfter(current) == next.mediaId -> { loadedId = next.mediaId; follow { player.seekToNextMediaItem() } }
+                    else -> player.seekToNextMediaItem()
+                }
             }
             RemoteState.ERROR -> if (!settling) {
                 if (reloadHere()) return
@@ -213,5 +319,7 @@ class CastMirror(private val context: Context, private val player: Player, priva
         const val STUCK_MS = 15_000L
         /** How many times a song is reloaded on the device before it's skipped. */
         const val MAX_RETRIES = 3
+        /** How many songs ahead the device keeps queued. */
+        const val AHEAD = 2
     }
 }

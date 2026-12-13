@@ -1,0 +1,1 @@
+AstroTune 2.0.8: casting keeps the link to Google Home, the phone stays quiet, and the speaker can skip songs itself.

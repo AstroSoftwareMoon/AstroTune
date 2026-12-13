@@ -341,6 +341,10 @@ class PlaybackService : MediaLibraryService() {
             // On a watch, music waits for Bluetooth headphones rather than playing from
             // its speaker, and Wear OS offers to connect some. Other devices are unaffected.
             .setSuppressPlaybackOnUnsuitableOutput(true)
+            // Keeps the CPU and Wi-Fi awake while music plays: with the screen off, Wi-Fi power
+            // saving dropped the link to a cast speaker (which then went on alone while the phone
+            // played aloud) and starved streams.
+            .setWakeMode(C.WAKE_MODE_NETWORK)
             .build()
         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
             .setPreferredAudioMimeTypes("audio/flac", "audio/alac", "audio/raw").build()
@@ -510,7 +514,8 @@ class PlaybackService : MediaLibraryService() {
             },
             mainLowCut = { dsp.lowCutHz = it },
             // Only a swap under way holds a mix back; a search for a better stream doesn't.
-            busy = { swapRamping || swappingTo != null },
+            // No blend while casting: the device plays one song at a time.
+            busy = { swapRamping || swappingTo != null || castMirror?.active == true },
             silentMs = { dsp.meterRate.takeIf { it > 0 }?.let { rate -> dsp.silentFrames * 1000 / rate } ?: 0L },
             levelled = { a, b -> loudnessMbFor(a) != null && loudnessMbFor(b) != null },
             durationOf = { it.toSong().durationMillis() },

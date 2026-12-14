@@ -32,7 +32,7 @@ object LibraryCache {
     private val memory = object : LinkedHashMap<String, Collection>(8, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Collection>?) = size > 6
     }
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + com.opentune.data.Safe)
     private var root: File? = null
     private val _playlists = MutableStateFlow<List<ShelfItem>>(emptyList())
     val playlists = _playlists.asStateFlow()

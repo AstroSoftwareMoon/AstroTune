@@ -77,7 +77,7 @@ object DiscordRpc {
     private const val KEY_ALIAS = "opentune.discord"
     private val APP_ID = Regex("[0-9]{17,20}")
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + com.opentune.data.Safe)
     private var prefs: SharedPreferences? = null
 
     private val _account = MutableStateFlow<Account?>(null)

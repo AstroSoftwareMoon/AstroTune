@@ -20,7 +20,7 @@ import kotlinx.coroutines.launch
  * front, at most every few minutes, and adds what isn't here yet.
  */
 object AccountHistory {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + com.opentune.data.Safe)
     private var job: Job? = null
     private var lastAt = 0L
     private const val EVERY_MS = 5 * 60_000L

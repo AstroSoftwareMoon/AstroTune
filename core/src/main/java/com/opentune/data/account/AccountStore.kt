@@ -45,7 +45,7 @@ object AccountStore {
     private const val K_EMAIL = "profile_email"
     private const val K_PHOTO = "profile_photo"
     private var prefs: SharedPreferences? = null
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + com.opentune.data.Safe)
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
     @Serializable

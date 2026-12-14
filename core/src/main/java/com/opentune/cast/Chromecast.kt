@@ -44,7 +44,7 @@ class Chromecast(
     /** Plain TCP instead of TLS, for tests against a pretend device. */
     private val plain: Boolean = false,
 ) : Receiver {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + com.opentune.data.Safe)
     private var socket: java.net.Socket? = null
     private var output: DataOutputStream? = null
     private val requestIds = AtomicInteger(1)

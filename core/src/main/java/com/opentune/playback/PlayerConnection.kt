@@ -38,7 +38,7 @@ import kotlinx.coroutines.guava.await
 class PlayerConnection(private val context: Context) {
 
     private var controller: MediaController? = null
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate + com.opentune.data.Safe)
     private var smartJob: Job? = null
 
     /** True once the controller is connected and commands will be heard. */

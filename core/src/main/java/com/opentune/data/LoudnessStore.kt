@@ -26,7 +26,7 @@ object LoudnessStore {
     private val json = Json { ignoreUnknownKeys = true }
     private val serializer = MapSerializer(String.serializer(), Double.serializer())
     private val map = ConcurrentHashMap<String, Double>()
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + com.opentune.data.Safe)
     private var file: File? = null
     private var pending: Job? = null
 

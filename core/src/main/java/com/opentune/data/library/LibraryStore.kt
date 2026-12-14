@@ -120,7 +120,7 @@ private data class LibraryDocument(
  */
 object LibraryStore {
     private val json = Json { ignoreUnknownKeys = true }
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + com.opentune.data.Safe)
     private val doc = MutableStateFlow(LibraryDocument())
 
     private val _liked = MutableStateFlow<List<SongRef>>(emptyList())

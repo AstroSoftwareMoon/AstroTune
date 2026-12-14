@@ -43,7 +43,7 @@ import kotlinx.serialization.json.Json
 object PlaylistSync {
     private const val TAG = "PlaylistSync"
     private val json = Json { ignoreUnknownKeys = true }
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + com.opentune.data.Safe)
     private val sending = Mutex()
     private var file: File? = null
 

@@ -24,7 +24,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
  */
 object Usage {
     private const val CONFIG = "https://justshivv.github.io/Opentune/usage-config.json"
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + com.opentune.data.Safe)
     private val lock = Mutex()
     private var prefs: SharedPreferences? = null
     private var api: String? = null

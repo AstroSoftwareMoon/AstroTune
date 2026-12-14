@@ -538,7 +538,7 @@ object StreamResolver {
 
     private val inFlight = ConcurrentHashMap<String, Deferred<Stream>>()
 
-    private val resolverScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val resolverScope = CoroutineScope(SupervisorJob() + Dispatchers.IO + com.opentune.data.Safe)
 
     /** The two ways to a stream that [resolveUncached] switches between. */
     enum class Engine(val label: String) { OWN("YouTube Music · backup"), INNERTUBEX("YouTube Music") }

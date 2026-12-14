@@ -15,7 +15,7 @@ import java.io.IOException
 
 /** Success means Spotify acknowledged the edit, never just a changed local copy. */
 object SpotifyPlaylistWrites {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + com.opentune.data.Safe)
     private val order = Mutex()
     private val pending = HashSet<Pair<String, String>>()
     data class SaveKey(val playlistId: String, val videoId: String)

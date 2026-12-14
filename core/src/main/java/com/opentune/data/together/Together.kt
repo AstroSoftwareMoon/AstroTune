@@ -102,7 +102,7 @@ object Together {
     private val _notices = MutableSharedFlow<String>(extraBufferCapacity = 8)
     val notices: SharedFlow<String> = _notices.asSharedFlow()
 
-    private val main by lazy { CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate) }
+    private val main by lazy { CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate + com.opentune.data.Safe) }
     private var player: RoomPlayer? = null
     private var session: RoomSession? = null
     private var prefs: android.content.SharedPreferences? = null

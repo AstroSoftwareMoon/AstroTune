@@ -59,7 +59,7 @@ object AlbumCovers {
     private val USER_AGENT = "AstroTune"
 
     private val json = Json { ignoreUnknownKeys = true }
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + com.opentune.data.Safe)
     private val gate = Mutex()
     private var lastRequestAt = 0L
     private val cache = ConcurrentHashMap<String, String>()

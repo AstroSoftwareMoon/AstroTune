@@ -37,12 +37,12 @@ class LinkDeviceScreenTest {
                 Surface { LinkDeviceScreen(PaddingValues(), onBack = { }, onSignIn = { }, onTogether = { }) }
             }
         }
-        compose.onNodeWithText("Install OpenTune for TV").assertExists()
+        compose.onNodeWithText("Install AstroTune for TV").assertExists()
         shot("tv")
         compose.onNodeWithText("Computer").performClick()
         compose.waitForIdle()
-        compose.onNodeWithText("Open the web player").assertExists()
-        compose.onNodeWithText("Install OpenTune for TV").assertDoesNotExist()
+        compose.onNodeWithText("Install it on the computer").assertExists()
+        compose.onNodeWithText("Install AstroTune for TV").assertDoesNotExist()
         shot("computer")
         compose.onNodeWithText("Speaker").performClick()
         compose.waitForIdle()
@@ -51,8 +51,7 @@ class LinkDeviceScreenTest {
         compose.onNodeWithText("Friend").performClick()
         compose.waitForIdle()
         compose.onNodeWithText("Listen together").assertExists()
-        compose.onNodeWithText("Watch").performClick()
-        compose.waitForIdle()
-        compose.onNodeWithText("Build the watch app").assertExists()
+        // No watch tab: it only led to OpenTune's code.
+        compose.onNodeWithText("Watch").assertDoesNotExist()
     }
 }

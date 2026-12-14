@@ -85,7 +85,7 @@ open class NowPlayingWidget : AppWidgetProvider() {
     companion object {
         private const val ACTION_LIKE = "com.opentune.widget.LIKE"
         private const val PREFS = "widget"
-        private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate + com.opentune.data.Safe)
         private var last: State? = null
         private var coverFor: String? = null
         private var coverJob: Job? = null

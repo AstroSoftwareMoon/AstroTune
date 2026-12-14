@@ -103,7 +103,7 @@ object Radio {
     private class Saved(val favourites: List<Station> = emptyList(), val recent: List<Station> = emptyList())
 
     private val json = Json { ignoreUnknownKeys = true }
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + com.opentune.data.Safe)
     private var file: File? = null
     @Volatile private var server: String? = null
 

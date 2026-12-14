@@ -74,7 +74,7 @@ class RemotePlaylist(val title: String, val privacy: PlaylistPrivacy?, val songs
 object MusicRepository {
     private var homeFile: File? = null
     private val json = Json { ignoreUnknownKeys = true }
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + com.opentune.data.Safe)
 
     /** What Home showed last time, kept on disk so the app opens on it. */
     @Serializable

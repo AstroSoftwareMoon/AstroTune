@@ -113,7 +113,7 @@ class PlaybackService : MediaLibraryService() {
 
     /** What Android Auto and other media browsers can browse; see [CarLibrary]. */
     private val car by lazy { CarLibrary(this) }
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate + com.opentune.data.Safe)
 
     private var castMirror: CastMirror? = null
     private var radioJob: Job? = null

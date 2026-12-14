@@ -29,7 +29,7 @@ import kotlinx.coroutines.withContext
 object WrappedPoster {
     const val WIDTH = 1080
     const val HEIGHT = 1920
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main + com.opentune.data.Safe)
 
     fun share(context: Context, summary: Wrapped.Summary, title: String) {
         scope.launch {

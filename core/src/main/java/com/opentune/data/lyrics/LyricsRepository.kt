@@ -239,7 +239,7 @@ object LyricsRepository {
     internal const val WORD_SYNCED = 3
 
     /** Lookups outlive the caller's wait: one still out finishes in the background, for the next ask. */
-    private val lookups = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val lookups = CoroutineScope(SupervisorJob() + Dispatchers.IO + com.opentune.data.Safe)
 
     /** How long the sources get, all together, before the best answer in hand is shown. */
     private const val BUDGET_MS = 12_000L

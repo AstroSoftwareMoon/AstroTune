@@ -45,7 +45,7 @@ object LikedSync {
     /** Two runs never start closer together than this. */
     private const val MIN_INTERVAL_MS = 30_000L
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + com.opentune.data.Safe)
     private val running = Mutex()
     /** How the last sync went, for the Liked page's pill to show. */
     data class Status(val running: Boolean = false, val changed: Int = 0, val failed: Boolean = false)

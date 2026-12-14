@@ -35,7 +35,7 @@ object ResumePoints {
     }
 
     private val json = Json { ignoreUnknownKeys = true }
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + com.opentune.data.Safe)
     private var file: File? = null
     private val lock = kotlinx.coroutines.sync.Mutex()
     private val _points = MutableStateFlow<Map<String, Point>>(emptyMap())

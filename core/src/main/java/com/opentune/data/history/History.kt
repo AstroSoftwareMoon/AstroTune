@@ -71,7 +71,7 @@ object History {
     private const val MAX_RECORDS = 10_000
     private val json = Json { ignoreUnknownKeys = true }
     private val serializer = ListSerializer(PlayRecord.serializer())
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + com.opentune.data.Safe)
     private var file: File? = null
 
     private val _records = MutableStateFlow<List<PlayRecord>>(emptyList())

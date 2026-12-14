@@ -50,7 +50,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 object ShareCard {
     private const val TAG = "ShareCard"
     const val SIZE = 1080
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main + com.opentune.data.Safe)
 
     /** Shares [song]'s link with its card attached; just the link if the card can't be made. */
     fun share(context: Context, song: Song, positionMs: Long = 0, durationMs: Long = 0) {

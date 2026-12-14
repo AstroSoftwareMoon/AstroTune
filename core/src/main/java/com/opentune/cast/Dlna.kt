@@ -30,7 +30,7 @@ class Dlna(
     private val transportUrl: String,
     private val renderingUrl: String?,
 ) : Receiver {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + com.opentune.data.Safe)
     private val _status = MutableStateFlow(RemoteStatus())
     override val status: StateFlow<RemoteStatus> = _status
     @Volatile private var loadedId: String? = null

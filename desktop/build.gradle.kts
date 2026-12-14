@@ -34,6 +34,7 @@ val sharedFromCore = listOf(
     "com/opentune/data/Http.kt",
     "com/opentune/data/Privacy.kt",
     "com/opentune/data/DebugLog.kt",
+    "com/opentune/data/Safe.kt",
     "com/opentune/data/AppLog.kt",
     "com/opentune/data/TrackIds.kt",
     "com/opentune/data/settings/AppSettings.kt",

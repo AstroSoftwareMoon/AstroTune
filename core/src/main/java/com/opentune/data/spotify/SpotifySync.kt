@@ -82,7 +82,7 @@ object SpotifySync {
     private const val MAX_MIXES = 12
 
     private val json = Json { ignoreUnknownKeys = true }
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + com.opentune.data.Safe)
     private var job: Job? = null
     private var file: File? = null
     /** YouTube Music's song for each Spotify song id found so far. */

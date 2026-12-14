@@ -37,7 +37,7 @@ object LastFm {
     private const val MAX_QUEUED = 500
 
     private val json = Json { ignoreUnknownKeys = true }
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + com.opentune.data.Safe)
     private val sending = Mutex()
     private var prefs: SharedPreferences? = null
 

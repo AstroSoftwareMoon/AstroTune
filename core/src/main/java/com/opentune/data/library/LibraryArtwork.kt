@@ -20,7 +20,7 @@ object LibraryArtwork {
     private var dir: File? = null
     private val pending = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
     private val queue = Channel<String>(Channel.UNLIMITED)
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + com.opentune.data.Safe)
     private const val MAX_BYTES = 200L * 1024 * 1024
     private const val MAX_IMAGE_BYTES = 8L * 1024 * 1024
 

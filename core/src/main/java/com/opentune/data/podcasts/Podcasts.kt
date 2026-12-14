@@ -49,7 +49,7 @@ object Podcasts {
     data class Home(val popular: List<PodcastEpisode>, val shows: List<PodcastShow>, val more: List<Pair<String, List<PodcastShow>>>)
 
     private val json = Json { ignoreUnknownKeys = true }
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + com.opentune.data.Safe)
     private var file: File? = null
 
     private val _subscriptions = MutableStateFlow<List<PodcastShow>>(emptyList())

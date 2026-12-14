@@ -60,7 +60,7 @@ data class CastTarget(
  */
 object Cast {
     private const val TAG = "Cast"
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main + com.opentune.data.Safe)
 
     private val _devices = MutableStateFlow<List<CastTarget>>(emptyList())
     val devices: StateFlow<List<CastTarget>> = _devices

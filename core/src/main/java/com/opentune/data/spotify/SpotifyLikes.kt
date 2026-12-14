@@ -24,7 +24,7 @@ import kotlinx.serialization.json.putJsonArray
  */
 object SpotifyLikes {
     private const val TAG = "SpotifyLikes"
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + com.opentune.data.Safe)
     /** One at a time, in the order they were made, so a quick like-unlike ends unliked. */
     private val order = Mutex()
 

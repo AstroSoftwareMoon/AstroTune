@@ -111,7 +111,7 @@ class RelayPool(
     private val urls: List<String>,
     private val filter: JsonObject,
 ) : RoomTransport {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + com.opentune.data.Safe)
     private val client: OkHttpClient = Http.client.newBuilder()
         .pingInterval(25, TimeUnit.SECONDS)
         .readTimeout(0, TimeUnit.MILLISECONDS)

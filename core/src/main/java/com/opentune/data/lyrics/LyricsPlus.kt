@@ -61,7 +61,7 @@ object LyricsPlus {
 
     /** Asks every server at once; the first one with lyrics wins and the rest are dropped. */
     private suspend fun race(servers: List<String>, cleaned: TrackNameCleaner.Cleaned, durationMs: Long, album: String?): Lyrics? {
-        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + com.opentune.data.Safe)
         val winner = CompletableDeferred<Lyrics?>()
         var left = servers.size
         val lock = Any()

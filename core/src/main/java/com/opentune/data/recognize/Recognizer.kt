@@ -41,7 +41,7 @@ object Recognizer {
         data class Failed(val reason: String) : State
     }
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default + com.opentune.data.Safe)
     private val _state = MutableStateFlow<State>(State.Idle)
     val state: StateFlow<State> = _state
     private var job: Job? = null

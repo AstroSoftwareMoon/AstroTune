@@ -40,7 +40,7 @@ object ListenedCollections {
     private const val KEPT = 200
     private val json = Json { ignoreUnknownKeys = true }
     private val serializer = ListSerializer(CollectionPlay.serializer())
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + com.opentune.data.Safe)
 
     private val _plays = MutableStateFlow<List<CollectionPlay>>(emptyList())
     val plays: StateFlow<List<CollectionPlay>> = _plays.asStateFlow()

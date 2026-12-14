@@ -21,7 +21,7 @@ object SmartDownloads {
     internal const val TAG = "smart-download"
     private const val REFRESH = "smart-download-refresh"
     private const val NOW = "smart-download-now"
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + com.opentune.data.Safe)
     private var watching: Job? = null
 
     fun init(context: Context) {

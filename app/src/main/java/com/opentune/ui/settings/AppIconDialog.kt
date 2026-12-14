@@ -48,7 +48,9 @@ internal enum class AppIcon(val title: String, val resource: Int) {
     Gold("Gold", R.mipmap.ic_launcher_gold),
     Neon("Neon", R.mipmap.ic_launcher_neon);
 
-    fun component(context: Context) = ComponentName(context, "${context.packageName}.icon.$name")
+    // The aliases are declared under the code's namespace (com.opentune), not the installed
+    // package name (com.astrotune): built from the package name, no icon could be switched.
+    fun component(context: Context) = ComponentName(context.packageName, "com.opentune.icon.$name")
     companion object {
         fun selected(context: Context): AppIcon = entries.firstOrNull {
             context.packageManager.getComponentEnabledSetting(it.component(context)) == PackageManager.COMPONENT_ENABLED_STATE_ENABLED

@@ -99,7 +99,7 @@ data class DownloadEntry(
 object Downloads {
     private val json = Json { ignoreUnknownKeys = true }
     private val serializer = MapSerializer(String.serializer(), DownloadEntry.serializer())
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + com.opentune.data.Safe)
     private var dir: File? = null
 
     private val _entries = MutableStateFlow<Map<String, DownloadEntry>>(emptyMap())

@@ -41,6 +41,8 @@ class SponsorBlockTest {
         val s = SponsorBlock.Segment(0, 10_000, "music_offtopic", "a", videoDurationMs = 240_000)
         assertTrue(SponsorBlock.fits(s, 241_500))
         assertFalse(SponsorBlock.fits(s, 200_000))
-        assertTrue(SponsorBlock.fits(s.copy(videoDurationMs = 0), 200_000))
+        // Without the upload's length there's no telling which cut it was: not applied, since a
+        // wrong cut's segments skip the song mid-way.
+        assertFalse(SponsorBlock.fits(s.copy(videoDurationMs = 0), 200_000))
     }
 }

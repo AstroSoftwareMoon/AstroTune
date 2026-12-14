@@ -32,7 +32,8 @@ object LogExport {
             process.inputStream.bufferedReader().use { it.readText() }.takeLast(SYSTEM_CHARS)
         }.getOrElse { "Couldn't read logcat: ${it.message}" }
         val crash = CrashLog.last()?.let { "\n\n== Last crash ==\n$it" }.orEmpty()
-        val text = "$header\n== App log ==\n$own\n\n== System warnings and errors ==\n$system$crash"
+        val caught = lastError?.let { "\n\n== Last error caught ==\n$it" }.orEmpty()
+        val text = "$header\n== App log ==\n$own\n\n== System warnings and errors ==\n$system$crash$caught"
         STREAM_QUERY.replace(text, "googlevideo.com/…").replace(SERVER_SECRET, "$1…")
     }
 

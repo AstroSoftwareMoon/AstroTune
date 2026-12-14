@@ -23,6 +23,12 @@ Reproductor de música **sin cuenta, sin ubicación, sin micrófono, sin anuncio
 | 🍎 macOS Apple Silicon (M1 o superior) | `*-macos-apple-silicon.dmg` |
 | 🍎 macOS Intel | `*-macos-intel.dmg` |
 
+## ✨ 2.1.0
+
+- **Aleatorio con memoria**: el aleatorio ya no es una lotería en cada lista. Las canciones que no has oído hace tiempo (o nunca) tienden a salir antes, y las que has escuchado hoy se van al final. Sigue siendo aleatorio, pero las listas largas se recorren enteras y no te salen siempre las mismas.
+- Vale para el botón de reproducir en aleatorio, el botón de aleatorio del reproductor y la app de PC.
+- **Con "repetir todo" en aleatorio**, cada vuelta se baraja de nuevo en vez de repetir el mismo orden.
+
 ## 🛠️ 2.0.9
 
 - **Menos cierres inesperados**: un error en algo que la app hace por detrás (una respuesta rara de un servidor, un altavoz que se va a mitad) ya no cierra la app con la música; se apunta en "Exportar diagnóstico" y la app sigue.

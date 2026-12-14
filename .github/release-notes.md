@@ -23,7 +23,11 @@ Reproductor de música **sin cuenta, sin ubicación, sin micrófono, sin anuncio
 | 🍎 macOS Apple Silicon (M1 o superior) | `*-macos-apple-silicon.dmg` |
 | 🍎 macOS Intel | `*-macos-intel.dmg` |
 
-## 🛠️ 2.0.8
+## 🛠️ 2.0.9
+
+- **Menos cierres inesperados**: un error en algo que la app hace por detrás (una respuesta rara de un servidor, un altavoz que se va a mitad) ya no cierra la app con la música; se apunta en "Exportar diagnóstico" y la app sigue.
+- **Cambiar el icono de la app funciona**: los iconos alternativos se buscaban con un nombre que no existía.
+- Revisión completa: las 1.161 pruebas automáticas pasan y el análisis de Android no encuentra errores.
 
 - **Ya no suena a la vez en el móvil y en el Google Home**: si la conexión con el altavoz se corta (el Wi-Fi del móvil ahorrando batería con la pantalla apagada), el móvil la recupera sola sin hacer ruido. Si el altavoz se para de verdad, el móvil se queda en pausa en vez de ponerse a sonar.
 - **El móvil mantiene el Wi-Fi despierto mientras suena música**, así la conexión con el altavoz y la música por internet no se caen con la pantalla apagada.

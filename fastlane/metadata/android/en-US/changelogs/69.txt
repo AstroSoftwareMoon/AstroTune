@@ -1,0 +1,1 @@
+AstroTune 2.0.9: background errors no longer close the app; switching the app icon works.

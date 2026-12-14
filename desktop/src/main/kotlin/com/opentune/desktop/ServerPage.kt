@@ -97,7 +97,7 @@ private fun ServerAlbum(album: Subsonic.Album, onBack: () -> Unit) {
                 if (!found.isNullOrEmpty()) {
                     Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         PillButton("Play", Icons.Rounded.PlayArrow) { Player.playAll(found, 0) }
-                        IconButton(onClick = { Player.playAll(found.shuffled(), 0) }) { Icon(Icons.Rounded.Shuffle, "Shuffle") }
+                        IconButton(onClick = { Player.playAll(com.opentune.desktop.fairShuffled(found), 0) }) { Icon(Icons.Rounded.Shuffle, "Shuffle") }
                     }
                 }
             }

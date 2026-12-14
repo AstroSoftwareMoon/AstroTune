@@ -108,7 +108,7 @@ internal fun ArtistView(item: ShelfItem, onOpen: (ShelfItem) -> Unit) {
                         Text(it, style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.8f))
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                        RoundButton(Icons.Rounded.Shuffle, "Shuffle", 46.dp, solid = false, enabled = songs.isNotEmpty()) { Player.playAll(songs.shuffled(), 0) }
+                        RoundButton(Icons.Rounded.Shuffle, "Shuffle", 46.dp, solid = false, enabled = songs.isNotEmpty()) { Player.playAll(com.opentune.desktop.fairShuffled(songs), 0) }
                         RoundButton(Icons.Rounded.PlayArrow, "Play", 58.dp, solid = true, enabled = songs.isNotEmpty()) { Player.playAll(songs, 0) }
                     }
                 }

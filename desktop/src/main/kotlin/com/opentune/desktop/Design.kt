@@ -132,7 +132,7 @@ internal fun CollectionHero(
                 Row(Modifier.padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                     val ready = !songs.isNullOrEmpty()
                     PrimaryButton("Play", Icons.Rounded.PlayArrow, enabled = ready) { songs?.let { Player.playAll(it, 0) } }
-                    SecondaryButton("Shuffle", Icons.Rounded.Shuffle, enabled = ready) { songs?.let { Player.playAll(it.shuffled(), 0) } }
+                    SecondaryButton("Shuffle", Icons.Rounded.Shuffle, enabled = ready) { songs?.let { Player.playAll(com.opentune.desktop.fairShuffled(it), 0) } }
                     extra()
                 }
             }

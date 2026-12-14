@@ -332,7 +332,9 @@ class PlayerConnection(private val context: Context) {
         val list = songs.map { it.copy(queueTier = QueueTier.CONTEXT) }
         val ordered = when {
             mixing -> SmartShuffle.mix(list, emptyList(), LibraryStore.hidden.value, seed)
-            shuffled -> list.shuffled()
+            // Shuffle that favours what hasn't been heard lately, so a long playlist doesn't keep
+            // opening with the same songs and leave the rest unplayed.
+            shuffled -> FairShuffle.order(list, { it.videoId }, FairShuffle.lastPlayed(com.opentune.data.history.History.records.value), System.currentTimeMillis())
             else -> list
         }.let { o ->
             // Songs queued by hand come right after the first song. Smart shuffle

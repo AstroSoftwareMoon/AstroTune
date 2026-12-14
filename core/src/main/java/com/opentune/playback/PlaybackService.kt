@@ -437,6 +437,24 @@ class PlaybackService : MediaLibraryService() {
         scope.launch {
             AppSettings.playback.map { it.systemEffects }.distinctUntilChanged().collect { openEffectSession(player.audioSessionId) }
         }
+        // The shuffle button shuffles fairly too, and each time a shuffled queue comes round on
+        // repeat it's shuffled afresh, instead of the same order every lap.
+        player.addListener(object : Player.Listener {
+            private var lastIndex = C.INDEX_UNSET
+            override fun onShuffleModeEnabledChanged(enabled: Boolean) {
+                if (enabled) fairShuffleOrder(player, keepCurrentFirst = true)
+            }
+            override fun onMediaItemTransition(mediaItem: androidx.media3.common.MediaItem?, reason: Int) {
+                val previous = lastIndex
+                lastIndex = player.currentMediaItemIndex
+                if (reason != Player.MEDIA_ITEM_TRANSITION_REASON_AUTO || !player.shuffleModeEnabled || player.repeatMode != Player.REPEAT_MODE_ALL) return
+                val timeline = player.currentTimeline
+                if (timeline.isEmpty) return
+                if (previous == timeline.getLastWindowIndex(true) && player.currentMediaItemIndex == timeline.getFirstWindowIndex(true)) {
+                    fairShuffleOrder(player, keepCurrentFirst = true)
+                }
+            }
+        })
         // The Discord card follows the song, its place and whether it's playing.
         player.addListener(object : Player.Listener {
             override fun onEvents(p: Player, events: Player.Events) {
@@ -666,6 +684,18 @@ class PlaybackService : MediaLibraryService() {
         player.setMediaItems(items, saved.index.coerceIn(items.indices), saved.positionMs.coerceAtLeast(0))
         player.shuffleModeEnabled = saved.shuffle
         player.repeatMode = saved.repeat
+    }
+
+    /** A fresh fair shuffle order for the queue (see FairShuffle), the playing song first. */
+    private fun fairShuffleOrder(player: ExoPlayer, keepCurrentFirst: Boolean) {
+        val n = player.mediaItemCount
+        if (n < 3) return
+        val current = player.currentMediaItemIndex
+        val rest = (0 until n).filter { !keepCurrentFirst || it != current }
+        val last = FairShuffle.lastPlayed(com.opentune.data.history.History.records.value)
+        val ordered = FairShuffle.order(rest, { player.getMediaItemAt(it).mediaId }, last, System.currentTimeMillis())
+        val indices = (if (keepCurrentFirst) listOf(current) + ordered else ordered).toIntArray()
+        runCatching { player.setShuffleOrder(androidx.media3.exoplayer.source.ShuffleOrder.DefaultShuffleOrder(indices, kotlin.random.Random.nextLong())) }
     }
 
     /**

@@ -297,7 +297,7 @@ private fun JumpBackIn(song: Song, recent: List<Song>) {
                 Text(song.artist, style = MaterialTheme.typography.titleMedium, color = Color.White.copy(alpha = 0.8f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Row(Modifier.padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     PrimaryButton("Play", Icons.Rounded.PlayArrow) { Player.playAll(recent, 0) }
-                    SecondaryButton(if (roomy) "Shuffle recents" else "Shuffle", androidx.compose.material.icons.Icons.Rounded.Shuffle) { Player.playAll(recent.shuffled(), 0) }
+                    SecondaryButton(if (roomy) "Shuffle recents" else "Shuffle", androidx.compose.material.icons.Icons.Rounded.Shuffle) { Player.playAll(com.opentune.desktop.fairShuffled(recent), 0) }
                 }
             }
         }

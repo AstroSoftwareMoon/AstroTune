@@ -100,7 +100,7 @@ object Player {
         } else if (q.isNotEmpty()) {
             unshuffled = q
             val at = _index.value.coerceIn(q.indices)
-            _queue.value = listOf(q[at]) + q.filterIndexed { i, _ -> i != at }.shuffled()
+            _queue.value = listOf(q[at]) + fairShuffled(q.filterIndexed { i, _ -> i != at })
             _index.value = 0
             _shuffled.value = true
         }
@@ -630,3 +630,12 @@ object Player {
         }
     }
 }
+
+
+/** Songs in a shuffle that favours what hasn't been heard lately (the phone's FairShuffle). */
+internal fun fairShuffled(songs: List<com.opentune.data.model.Song>): List<com.opentune.data.model.Song> =
+    com.opentune.playback.FairShuffle.order(
+        songs, { it.videoId },
+        com.opentune.playback.FairShuffle.lastPlayed(com.opentune.data.history.History.records.value),
+        System.currentTimeMillis(),
+    )

@@ -77,10 +77,16 @@ object LyricsRepository {
     /** Lyrics saved with a download, so they show offline. */
     private fun offlineFile(videoId: String): File? = Downloads.lyricsFileFor(videoId)
 
-    private fun readOffline(videoId: String, durationMs: Long): Lyrics? =
+    private fun readOffline(videoId: String): Lyrics? =
         offlineFile(videoId)?.takeIf { it.exists() }?.let { f ->
             runCatching { json.decodeFromString(Lyrics.serializer(), f.readText()) }.getOrNull()
-        }?.let { LyricsQuality.tidy(it, durationMs) }
+        }
+
+    /** [lyrics] on their own, tidied, their words told apart as well as that can be done without another source. */
+    private fun alone(lyrics: Lyrics, durationMs: Long, others: List<String> = emptyList()): Lyrics {
+        val tidied = LyricsQuality.tidy(lyrics, durationMs)
+        return if (LyricsSpacing.glued(lyrics)) LyricsSpacing.mend(tidied, others) else tidied
+    }
 
     /** Fetches and keeps the lyrics for a downloaded song; called by the download job. */
     suspend fun saveOffline(videoId: String, title: String, artist: String, durationMs: Long) {
@@ -123,7 +129,9 @@ object LyricsRepository {
         // Songs saved before the fix carry a card's "Song" or "Video" as their artist: looked up
         // under it, the lyrics found were another song's.
         val artist = credited.takeUnless { it.trim().lowercase() in NOT_AN_ARTIST }.orEmpty()
-        withContext(Dispatchers.IO) { readOffline(videoId, durationMs) }?.let { return Found(it, true) }
+        // Ones saved with their words run together, before that was put right, are looked up again.
+        val saved = withContext(Dispatchers.IO) { readOffline(videoId) }
+        if (saved != null && (!LyricsSpacing.glued(saved) || !AppSettings.isOnline())) return Found(alone(saved, durationMs), true)
         val settings = AppSettings.lyrics.value
         val chosen = settings.chosen[videoId]
         // The duration is in the key: lyrics found for one length aren't reused for another.
@@ -131,7 +139,16 @@ object LyricsRepository {
         cache[key]?.let { return Found(it, true) }
         // A source picked for this song from the player goes first, on its own, as it comes.
         if (chosen != null) {
-            answerOf(chosen, videoId, title, artist, durationMs).await().getOrNull()?.let { LyricsQuality.tidy(it, durationMs) }?.let { picked ->
+            answerOf(chosen, videoId, title, artist, durationMs).await().getOrNull()?.let { raw ->
+                // Run together, the other sources say where its words begin.
+                val others = if (!LyricsSpacing.glued(raw)) emptyList() else settings.ordered.filter { it.enabled && it.source != chosen }
+                    .map { answerOf(it.source, videoId, title, artist, durationMs) }
+                    .let { asked ->
+                        withTimeoutOrNull(MEND_WAIT_MS) { asked.forEach { it.await() } }
+                        asked.filter { it.isCompleted }.mapNotNull { it.await().getOrNull() }.map(LyricsQuality::textOf)
+                    }
+                alone(raw, durationMs, others)
+            }?.let { picked ->
                 if (durationMs > 0) cache[key] = picked
                 return Found(picked, true)
             }
@@ -150,7 +167,8 @@ object LyricsRepository {
             if (i !in vetted) vetted[i] = answer.await().getOrNull()?.let { vet(i, source, it, durationMs, videoId) }
             vetted[i]
         }
-        val deadline = System.nanoTime() + BUDGET_MS * 1_000_000
+        var deadline = System.nanoTime() + BUDGET_MS * 1_000_000
+        var mending = false
         var failed = false
         for ((i, entry) in pending.withIndex()) {
             val (source, answer) = entry
@@ -167,9 +185,14 @@ object LyricsRepository {
             // Good enough to stop at, unless it doesn't fit the track or the
             // answers in hand say it's another song.
             val best = LyricsQuality.choose(inHand(), target)
-            if (best != null && best.order <= i && rank(best.lyrics) >= target) break
+            if (best != null && !best.glued && best.order <= i && rank(best.lyrics) >= target) break
+            // Good but for its words run together: the others get a moment more, to tell them apart by.
+            if (!mending && inHand().any { it.glued && rank(it.lyrics) >= target }) {
+                mending = true
+                deadline = minOf(deadline, System.nanoTime() + MEND_WAIT_MS * 1_000_000)
+            }
         }
-        val all = inHand()
+        val all = LyricsQuality.mended(inHand())
         val best = LyricsQuality.choose(all, target)
         fun references(of: LyricsQuality.Candidate) = all.filter { it !== of }.mapNotNull { it.lyrics as? Lyrics.Synced }
         // Steady early or late timing, as the other sources see it; the
@@ -200,6 +223,13 @@ object LyricsRepository {
         // asking again couldn't better.
         val settled = !failed || rank(result) >= target
         if (result != null && durationMs > 0 && settled) cache[key] = result
+        if (saved != null) {
+            if (result == null) return Found(alone(saved, durationMs), settled)
+            val good = result
+            if (settled) withContext(Dispatchers.IO) {
+                runCatching { offlineFile(videoId)?.writeText(json.encodeToString(Lyrics.serializer(), good)) }
+            }
+        }
         return Found(result, settled)
     }
 
@@ -210,7 +240,7 @@ object LyricsRepository {
             Log.d(TAG, "${source.label} lyrics for $videoId left out: $problem")
             return null
         }
-        return LyricsQuality.Candidate(order, source, LyricsQuality.tidy(lyrics, durationMs))
+        return LyricsQuality.Candidate(order, source, LyricsQuality.tidy(lyrics, durationMs), glued = LyricsSpacing.glued(lyrics))
     }
 
     /** Why the automatic choice passes over [lyrics] for a track [durationMs] long; null when it doesn't. */
@@ -243,6 +273,8 @@ object LyricsRepository {
 
     /** How long the sources get, all together, before the best answer in hand is shown. */
     private const val BUDGET_MS = 12_000L
+    /** How long the other sources get to tell apart the words of one that came run together. */
+    private const val MEND_WAIT_MS = 4_000L
 
     /** Lyrics each source found, by source and song, so asking again only asks the ones that hadn't. */
     private val found = ConcurrentHashMap<String, Result<Lyrics?>>()

@@ -1,0 +1,4 @@
+- Google Home / Chromecast rebuilt: a skip is heard at once, and the phone and the speaker always stay on the same song.
+- Songs are no longer cut off or skipped half way while casting; one that is cut short is taken up where it was.
+- A connection that died silently is noticed and remade.
+- Lyrics whose words came run together get their spaces back.

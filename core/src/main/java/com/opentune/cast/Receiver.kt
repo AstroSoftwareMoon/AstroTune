@@ -14,15 +14,16 @@ interface Receiver {
     suspend fun load(media: CastMedia, positionMs: Long, play: Boolean)
 
     /**
-     * Loads [media] with the songs either side of it, so the device's own controls (its
-     * buttons, its screen, "Hey Google, next song") can move along the queue. A receiver
-     * without a queue just loads [media].
+     * Puts [previous] and [next] either side of the song playing, in the device's own queue, so
+     * its buttons, its screen and "Hey Google, next song" can move along it, and one song
+     * follows another without a gap. True when the device took them; false where it has no
+     * queue or wouldn't, and each song is then loaded as its turn comes.
      */
-    suspend fun loadQueue(previous: CastMedia?, media: CastMedia, next: List<CastMedia>, positionMs: Long, play: Boolean) =
-        load(media, positionMs, play)
+    suspend fun setNeighbours(previous: CastMedia?, next: List<CastMedia>): Boolean = false
 
-    /** Adds [more] at the end of the device's queue, where it has one. */
-    suspend fun append(more: List<CastMedia>) {}
+    /** Whether the device can be reached right now; false while a dropped connection is picked back up. */
+    val connected: Boolean get() = true
+
     suspend fun play()
     suspend fun pause()
     suspend fun seek(positionMs: Long)
@@ -68,6 +69,8 @@ data class RemoteStatus(
      * seek bar and the lyrics stood still.
      */
     val positionKnown: Boolean = true,
+    /** The song's length as the receiver has it, 0 when it doesn't say. */
+    val durationMs: Long = 0,
 ) {
     fun positionNow(now: Long = SystemClock.elapsedRealtime()): Long =
         if (state == RemoteState.PLAYING) positionMs + (now - at).coerceAtLeast(0) else positionMs

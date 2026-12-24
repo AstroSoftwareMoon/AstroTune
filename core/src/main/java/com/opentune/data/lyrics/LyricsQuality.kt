@@ -14,7 +14,13 @@ import kotlin.math.abs
  */
 internal object LyricsQuality {
     /** One source's answer, [order] being the source's place in Settings › Lyrics sources. */
-    class Candidate(val order: Int, val source: LyricsSource, val lyrics: Lyrics)
+    class Candidate(
+        val order: Int,
+        val source: LyricsSource,
+        val lyrics: Lyrics,
+        /** Its words came run together: shown only once told apart, or when there's nothing else. */
+        val glued: Boolean = false,
+    )
 
     /** Lines starting this close together start at the same moment. */
     private const val SAME_MS = 30L
@@ -121,57 +127,8 @@ internal object LyricsQuality {
         return out
     }
 
-    /**
-     * Word-synced lines whose words came without the spaces between them
-     * ("Quememueroportidesde..."): the spaces are put back from the line's
-     * own text where it has them, and otherwise, when nothing in the song has
-     * a space and it's written in a script that uses them, between words.
-     */
-    internal fun spaced(lines: List<LyricLine>): List<LyricLine> {
-        fun bare(l: LyricLine) = l.wordSynced && l.words.size >= 2 && l.words.none { w -> w.text.any(Char::isWhitespace) }
-        if (lines.none(::bare)) return lines
-        val songHasSpaces = lines.any { l -> l.words.any { w -> w.text.trim().any(Char::isWhitespace) || w.text.lastOrNull()?.isWhitespace() == true } || (!bare(l) && l.text.any(Char::isWhitespace)) }
-        val spacedScript = usesSpaces(lines.joinToString("") { it.text })
-        return lines.map { line ->
-            if (!bare(line)) return@map line
-            realign(line.words, line.text)?.let { return@map line.copy(words = it) }
-            if (songHasSpaces || !spacedScript) return@map line
-            val words = line.words.mapIndexed { i, w -> if (i < line.words.lastIndex) w.copy(text = w.text + " ") else w }
-            line.copy(words = words, text = words.joinToString("") { it.text }.trim())
-        }
-    }
-
-    /** [words] with the spaces [text] has between them, or null when the two don't spell the same thing. */
-    private fun realign(words: List<LyricWord>, text: String): List<LyricWord>? {
-        if (text.none(Char::isWhitespace)) return null
-        var at = 0
-        while (at < text.length && text[at].isWhitespace()) at++
-        val out = ArrayList<LyricWord>(words.size)
-        for (w in words) {
-            if (!text.regionMatches(at, w.text, 0, w.text.length, ignoreCase = true)) return null
-            at += w.text.length
-            var gap = false
-            while (at < text.length && text[at].isWhitespace()) { at++; gap = true }
-            out += if (gap) w.copy(text = w.text + " ") else w
-        }
-        return out.takeIf { at >= text.length }
-    }
-
-    /** Whether most letters in [text] are in a script written with spaces between words (not Chinese, Japanese, Thai...). */
-    private fun usesSpaces(text: String): Boolean {
-        var spaced = 0
-        var unspaced = 0
-        for (c in text) {
-            if (!c.isLetter()) continue
-            when (Character.UnicodeScript.of(c.code)) {
-                Character.UnicodeScript.HAN, Character.UnicodeScript.HIRAGANA, Character.UnicodeScript.KATAKANA,
-                Character.UnicodeScript.THAI, Character.UnicodeScript.LAO, Character.UnicodeScript.KHMER,
-                Character.UnicodeScript.MYANMAR, Character.UnicodeScript.TIBETAN -> unspaced++
-                else -> spaced++
-            }
-        }
-        return spaced > unspaced
-    }
+    /** Word-synced lines whose words came without the spaces between them, with them back; see [LyricsSpacing]. */
+    internal fun spaced(lines: List<LyricLine>): List<LyricLine> = LyricsSpacing.spaced(lines)
 
     private fun timed(line: LyricLine, next: Long?, durationMs: Long): LyricLine {
         val start = line.startMs
@@ -268,7 +225,20 @@ internal object LyricsQuality {
      */
     fun choose(candidates: List<Candidate>, target: Int): Candidate? =
         candidates.filterNot { outlier(it, candidates) }
-            .minWithOrNull(compareByDescending<Candidate> { minOf(LyricsRepository.rank(it.lyrics), target) }.thenBy { it.order })
+            .minWithOrNull(compareBy<Candidate> { it.glued }.thenByDescending { minOf(LyricsRepository.rank(it.lyrics), target) }.thenBy { it.order })
+
+    /** [all] with the words of those that came run together told apart, by the others where they have the song. */
+    fun mended(all: List<Candidate>): List<Candidate> = all.map { c ->
+        val one = !c.glued && (c.lyrics as? Lyrics.Synced)?.lines?.any { LyricsSpacing.runTogether(it.text) } == true
+        if (!c.glued && !one) return@map c
+        val lyrics = LyricsSpacing.mend(c.lyrics, all.filter { it !== c && !it.glued }.map { textOf(it.lyrics) }, onlyWorst = !c.glued)
+        Candidate(c.order, c.source, lyrics, LyricsSpacing.glued(lyrics))
+    }
+
+    internal fun textOf(lyrics: Lyrics): String = when (lyrics) {
+        is Lyrics.Plain -> lyrics.text
+        is Lyrics.Synced -> lyrics.lines.joinToString("\n") { listOfNotNull(it.text, it.background).joinToString("\n") }
+    }
 
     private const val MIN_TOKENS = 12
 

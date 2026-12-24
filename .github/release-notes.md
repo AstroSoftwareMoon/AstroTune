@@ -23,6 +23,16 @@ Reproductor de música **sin cuenta, sin ubicación, sin micrófono, sin anuncio
 | 🍎 macOS Apple Silicon (M1 o superior) | `*-macos-apple-silicon.dmg` |
 | 🍎 macOS Intel | `*-macos-intel.dmg` |
 
+## 🔊 2.1.1
+
+- **Google Home y Chromecast, rehecho por dentro**:
+  - **Saltar canción es inmediato**: la que sonaba se calla al momento y entra la nueva. Antes se buscaban cuatro canciones antes de avisar al altavoz y mientras seguía sonando la vieja.
+  - **Ya no se corta a mitad de canción**: el móvil podía borrar la canción que el altavoz estaba reproduciendo. Y si una se corta por internet, sigue desde el mismo segundo en vez de pasar a la siguiente.
+  - **El móvil y el altavoz van siempre en la misma canción**: se comprueba cada segundo y, si no coinciden, se corrige solo.
+  - **Conexión muerta detectada**: si el Wi-Fi se duerme y el altavoz deja de contestar, se reconecta en vez de mandar los saltos a ninguna parte.
+  - Un vídeo, una llamada o quitar los auriculares en el móvil ya no paran la música del altavoz.
+- **Letra junta arreglada** ("Yhoy,otrodíaenlaplaza…"): los espacios se recuperan comparando con las demás fuentes de la misma canción y, si no hay ninguna, separando las palabras.
+
 ## ✨ 2.1.0
 
 - **Aleatorio con memoria**: el aleatorio ya no es una lotería en cada lista. Las canciones que no has oído hace tiempo (o nunca) tienden a salir antes, y las que has escuchado hoy se van al final. Sigue siendo aleatorio, pero las listas largas se recorren enteras y no te salen siempre las mismas.

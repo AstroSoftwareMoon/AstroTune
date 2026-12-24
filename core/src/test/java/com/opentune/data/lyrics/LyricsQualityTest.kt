@@ -308,4 +308,57 @@ class LyricsSpacingTest {
         val lines = listOf(line("Que me", "Que ", "me"), line("conocido", "co", "no", "ci", "do"))
         org.junit.Assert.assertEquals("conocido", LyricsQuality.spaced(lines)[1].words.joinToString("") { it.text })
     }
+
+    private fun whole(text: String, start: Long) = LyricLine(start, start + 3_000, text, LrcParser.spreadWords(text, start, start + 3_000), wordSynced = false)
+    private val runTogether = Lyrics.Synced(
+        listOf("Yhoy,otrodíaenlaplazadelpueblotirao", "Pensandoentodoloquehevivido", "Ella", "¿Quiéntedijoqueyomeolvidédeti?").mapIndexed { i, t -> whole(t, i * 4_000L) }, "Test",
+    )
+    private val told = listOf("Y hoy, otro día en la plaza del pueblo tirao", "Pensando en todo lo que he vivido", "Ella", "¿Quién te dijo que yo me olvidé de ti?")
+    private fun texts(l: Lyrics) = (l as Lyrics.Synced).lines.map { it.text }
+
+    @org.junit.Test fun wholeLinesRunTogetherAreNoticed() {
+        org.junit.Assert.assertTrue(LyricsSpacing.glued(runTogether))
+        org.junit.Assert.assertFalse(LyricsSpacing.glued(Lyrics.Synced(told.mapIndexed { i, t -> whole(t, i * 4_000L) }, "Test")))
+        org.junit.Assert.assertFalse(LyricsSpacing.runTogether("Aaaaaaaaaaaaaaaaaaaaaaah"))
+        org.junit.Assert.assertFalse(LyricsSpacing.runTogether("na-na-na-na-na-na-na-na-na-na"))
+        org.junit.Assert.assertFalse(LyricsSpacing.runTogether("我爱你我爱你我爱你我爱你我爱你我爱你"))
+    }
+
+    @org.junit.Test fun anotherSourceSaysWhereTheWordsBegin() {
+        org.junit.Assert.assertEquals(told, texts(LyricsSpacing.mend(runTogether, listOf(told.joinToString("\n")))))
+        // Not the same line for line: its words are enough.
+        val other = "Hoy otro día más en la plaza de un pueblo tirao y del\npensando todo lo que yo he vivido en\nElla fue quien\n¿Y quién te dijo que me olvidé de ti yo?"
+        org.junit.Assert.assertEquals(told, texts(LyricsSpacing.mend(runTogether, listOf(other))))
+    }
+
+    @org.junit.Test fun withNoOtherSourceTheLanguageDoes() {
+        org.junit.Assert.assertEquals(told, texts(LyricsSpacing.mend(runTogether, emptyList())))
+    }
+
+    @org.junit.Test fun syllablesAreJoinedBackAndKeepTheirTiming() {
+        val pieces = Lyrics.Synced(
+            listOf(
+                line("Yhoy,otrodíaenlaplazadelpueblotirao", "Y", "hoy,", "o", "tro", "dí", "a", "en", "la", "pla", "za", "del", "pue", "blo", "ti", "rao"),
+                line("Pensandoentodoloquehevivido", "Pen", "san", "do", "en", "to", "do", "lo", "que", "he", "vi", "vi", "do"),
+            ),
+            "Test",
+        )
+        org.junit.Assert.assertTrue(LyricsSpacing.glued(pieces))
+        val mended = LyricsSpacing.mend(pieces.copy(lines = LyricsQuality.spaced(pieces.lines)), emptyList()) as Lyrics.Synced
+        org.junit.Assert.assertEquals(told.take(2), texts(mended))
+        org.junit.Assert.assertTrue(mended.lines.all { it.wordSynced })
+        org.junit.Assert.assertEquals(pieces.lines[0].words.map { it.startMs }, mended.lines[0].words.map { it.startMs })
+    }
+
+    @org.junit.Test fun oneSpacedLineDoesntHideTheRest() {
+        val lines = listOf(whole("Oh, oh", 0), line("Yhoyotrodíaenlaplaza", "Y", "hoy", "otro", "día", "en", "la", "plaza"))
+        org.junit.Assert.assertEquals("Y hoy otro día en la plaza", LyricsQuality.spaced(lines)[1].text)
+    }
+
+    @org.junit.Test fun theOthersMendTheBestSource() {
+        val s = com.opentune.data.settings.LyricsSource.LRCLIB
+        val all = LyricsQuality.mended(listOf(LyricsQuality.Candidate(0, s, runTogether, glued = true), LyricsQuality.Candidate(1, s, Lyrics.Plain(told.joinToString("\n"), "Test"))))
+        org.junit.Assert.assertFalse(all[0].glued)
+        org.junit.Assert.assertEquals(told, texts(LyricsQuality.choose(all, LyricsRepository.LINE_SYNCED)!!.lyrics))
+    }
 }

@@ -15,18 +15,24 @@ import java.util.concurrent.atomic.AtomicInteger
 import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLSocket
 import javax.net.ssl.X509TrustManager
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -54,6 +60,14 @@ class Chromecast(
     @Volatile private var mediaSessionId: Int? = null
     @Volatile private var loadedId: String? = null
     @Volatile private var loadRequest = 0
+    /** The device's queue item playing, by its own id. */
+    @Volatile private var currentItem = 0
+    /** The media session the last load replaced: its late reports are about a song already left. */
+    @Volatile private var retiredSession = 0
+    /** When anything last came from the device. */
+    @Volatile private var heardAt = 0L
+    private val online = MutableStateFlow(false)
+    override val connected: Boolean get() = online.value
     private val _status = MutableStateFlow(RemoteStatus())
     override val status: StateFlow<RemoteStatus> = _status
 
@@ -68,6 +82,13 @@ class Chromecast(
             while (isActive) {
                 delay(HEARTBEAT_MS)
                 runCatching { send(RECEIVER, NS_HEARTBEAT, JSONObject().put("type", "PING")) }
+                // The device answers every ping. One that has gone quiet is a connection that died
+                // without a word (the Wi-Fi napping, the phone moving to another access point):
+                // skips went nowhere and the speaker played on. It's dropped and made again.
+                if (online.value && SystemClock.elapsedRealtime() - heardAt > SILENT_MS) {
+                    Log.w(TAG, "$name hasn't answered for a while; connecting again")
+                    runCatching { socket?.close() }
+                }
             }
         }
         join(launch = true)
@@ -96,6 +117,7 @@ class Chromecast(
             (context.socketFactory.createSocket(tcp, host, port, true) as SSLSocket).apply { startHandshake() }
         }
         socket = s
+        heardAt = SystemClock.elapsedRealtime()
         localAddress = s.localAddress
         output = DataOutputStream(s.outputStream)
         scope.launch { readLoop(DataInputStream(s.inputStream), s) }
@@ -122,6 +144,7 @@ class Chromecast(
         transportId = app.getString("transportId")
         sessionId = app.getString("sessionId")
         send(transportId!!, NS_CONNECTION, JSONObject().put("type", "CONNECT"))
+        online.value = true
     }
 
     private val rejoining = java.util.concurrent.atomic.AtomicBoolean(false)
@@ -135,7 +158,7 @@ class Chromecast(
         if (!rejoining.compareAndSet(false, true)) return true
         try {
             for (attempt in 1..REJOIN_TRIES) {
-                delay(REJOIN_DELAY_MS * attempt)
+                delay(if (attempt == 1) REJOIN_FIRST_MS else REJOIN_DELAY_MS * attempt)
                 if (!scope.isActive) return false
                 runCatching { socket?.close() }
                 val ok = runCatching { open(); join(launch = false); true }
@@ -174,80 +197,96 @@ class Chromecast(
             .apply { if (media.durationMs > 0) put("duration", media.durationMs / 1000.0) }
     }
 
+    /**
+     * The song on its own, at once: whatever was playing stops as this goes out. Its neighbours
+     * follow once it's sounding (see [setNeighbours]), so a skip never waits for them.
+     */
     override suspend fun load(media: CastMedia, positionMs: Long, play: Boolean) {
-        transportId ?: return
+        if (online.value && mediaSessionId != null && SystemClock.elapsedRealtime() - heardAt > SUSPECT_MS) {
+            Log.w(TAG, "$name has gone quiet; connecting again before the next song")
+            online.value = false
+            withContext(Dispatchers.IO) { runCatching { socket?.close() } }
+        }
         startLoading(media, positionMs)
+        // A connection being picked back up gets the song as soon as it's there.
+        if (withTimeoutOrNull(RECONNECT_WAIT_MS) { online.first { it } } == null) return loadFailed("not connected")
+        val id = requestIds.getAndIncrement()
+        loadRequest = id
         val payload = JSONObject()
             .put("type", "LOAD")
             .put("sessionId", sessionId)
             .put("autoplay", play)
             .put("currentTime", positionMs / 1000.0)
             .put("media", mediaJson(media))
-        sendLoad(payload)
-    }
-
-    /**
-     * The song with its neighbours as the device's own queue: its buttons, its screen and
-     * "Hey Google, next song" move along it, and the next song is fetched ahead, so songs
-     * follow one another without a gap. The phone follows wherever the device goes.
-     */
-    override suspend fun loadQueue(previous: CastMedia?, media: CastMedia, next: List<CastMedia>, positionMs: Long, play: Boolean) {
-        if (media.live) return load(media, positionMs, play)
-        transportId ?: return
-        startLoading(media, positionMs)
-        val before = previous?.takeIf { !it.live }
-        val items = JSONArray()
-        (listOfNotNull(before) + media + next.filterNot { it.live }).forEach { items.put(queueItem(it)) }
-        val payload = JSONObject()
-            .put("type", "QUEUE_LOAD")
-            .put("sessionId", sessionId)
-            .put("items", items)
-            .put("startIndex", if (before != null) 1 else 0)
-            .put("currentTime", positionMs / 1000.0)
-            .put("repeatMode", "REPEAT_OFF")
-        sendLoad(payload)
-        if (!play) this.media("PAUSE")
-    }
-
-    override suspend fun append(more: List<CastMedia>) {
-        val t = transportId ?: return
-        val session = mediaSessionId ?: return
-        val items = JSONArray()
-        more.filterNot { it.live }.forEach { items.put(queueItem(it)) }
-        if (items.length() == 0) return
-        runCatching {
-            withContext(Dispatchers.IO) {
-                send(t, NS_MEDIA, JSONObject().put("type", "QUEUE_INSERT").put("requestId", requestIds.getAndIncrement())
-                    .put("mediaSessionId", session).put("items", items))
-            }
+        try {
+            val reply = request(transportId ?: return loadFailed("no player"), NS_MEDIA, payload, LOAD_WAIT_MS, id)
+            // Anything but a report on the song is a refusal: LOAD_FAILED, INVALID_REQUEST, ERROR…
+            if (reply.optString("type") != "MEDIA_STATUS" && loadRequest == id) loadFailed(reply.optString("type"))
+        } catch (e: TimeoutCancellationException) {
+            if (loadRequest == id) loadFailed("no answer")
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (loadRequest == id) loadFailed(e.message ?: "$e")
+        } finally {
+            if (loadRequest == id) loadRequest = 0
         }
+    }
+
+    private fun startLoading(media: CastMedia, positionMs: Long) {
+        loadedId = media.id
+        mediaSessionId?.let { retiredSession = it }
+        mediaSessionId = null
+        currentItem = 0
+        idsByItem.clear()
+        _status.value = RemoteStatus(RemoteState.LOADING, positionMs, SystemClock.elapsedRealtime(), _status.value.volume, media.id)
+    }
+
+    private fun loadFailed(why: String) {
+        Log.w(TAG, "$name didn't take the song: $why")
+        _status.value = _status.value.copy(state = RemoteState.ERROR, at = SystemClock.elapsedRealtime())
+    }
+
+    private val queueLock = Mutex()
+
+    override suspend fun setNeighbours(previous: CastMedia?, next: List<CastMedia>): Boolean =
+        queueLock.withLock { arrange(previous, next) }
+
+    private suspend fun arrange(previous: CastMedia?, next: List<CastMedia>): Boolean {
+        val t = transportId ?: return false
+        val session = mediaSessionId ?: return false
+        val wanted = next.takeWhile { !it.live }
+        val before = previous?.takeIf { !it.live }
+        suspend fun ask(type: String, extra: JSONObject.() -> Unit = {}): JSONObject? = try {
+            request(t, NS_MEDIA, JSONObject().put("type", type).put("mediaSessionId", session).apply(extra))
+                .takeIf { it.optString("type") in setOf("MEDIA_STATUS", "QUEUE_ITEM_IDS") }
+        } catch (e: TimeoutCancellationException) {
+            null
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            null
+        }
+        val list = ask("QUEUE_GET_ITEM_IDS")?.optJSONArray("itemIds") ?: return false
+        val ids = (0 until list.length()).map { list.optInt(it) }
+        val at = ids.indexOf(currentItem)
+        if (at < 0 || mediaSessionId != session) return false
+        // Only what differs is changed: usually one more song goes on the end.
+        val ahead = ids.drop(at + 1)
+        val keep = ahead.indices.takeWhile { i -> i < wanted.size && idsByItem[ahead[i]] == wanted[i].id }.size
+        val behind = ids.take(at)
+        val keepBehind = before != null && behind.lastOrNull()?.let { idsByItem[it] } == before.id
+        val drop = ahead.drop(keep) + if (keepBehind) behind.dropLast(1) else behind
+        if (drop.isNotEmpty() && ask("QUEUE_REMOVE") { put("itemIds", JSONArray(drop)) } == null) return false
+        if (wanted.size > keep && ask("QUEUE_INSERT") { put("items", JSONArray(wanted.drop(keep).map(::queueItem))) } == null) return false
+        if (before != null && !keepBehind) ask("QUEUE_INSERT") { put("items", JSONArray(listOf(queueItem(before)))).put("insertBefore", currentItem) }
+        return true
     }
 
     private fun queueItem(media: CastMedia) = JSONObject()
         .put("media", mediaJson(media))
         .put("autoplay", true)
         .put("preloadTime", PRELOAD_S)
-
-    private fun startLoading(media: CastMedia, positionMs: Long) {
-        loadedId = media.id
-        mediaSessionId = null
-        idsByItem.clear()
-        _status.value = RemoteStatus(RemoteState.LOADING, positionMs, SystemClock.elapsedRealtime(), _status.value.volume, media.id)
-    }
-
-    private suspend fun sendLoad(payload: JSONObject) {
-        val t = transportId ?: return
-        val id = requestIds.getAndIncrement()
-        loadRequest = id
-        try {
-            val reply = request(t, NS_MEDIA, payload, LOAD_WAIT_MS, id)
-            if (reply.optString("type") == "LOAD_FAILED" || reply.optString("type") == "INVALID_REQUEST") {
-                _status.value = _status.value.copy(state = RemoteState.ERROR, at = SystemClock.elapsedRealtime())
-            }
-        } finally {
-            if (loadRequest == id) loadRequest = 0
-        }
-    }
 
     override suspend fun play() = media("PLAY")
     override suspend fun pause() = media("PAUSE")
@@ -318,6 +357,7 @@ class Chromecast(
                 if (size !in 0..MAX_FRAME) error("bad frame size $size")
                 val bytes = ByteArray(size)
                 input.readFully(bytes)
+                heardAt = SystemClock.elapsedRealtime()
                 val frame = CastFrames.decode(bytes)
                 val payload = frame.payload?.let { runCatching { JSONObject(it) }.getOrNull() } ?: continue
                 handle(frame, payload)
@@ -326,6 +366,9 @@ class Chromecast(
             // A socket replaced while picking the connection back up, or closed on purpose.
             if (closing || !scope.isActive || socket !== from) return
             Log.w(TAG, "$name went away", e)
+            online.value = false
+            // Whatever was asked won't be answered now: said at once rather than waited out.
+            waiting.values.forEach { it.completeExceptionally(java.io.IOException("connection lost")) }
             scope.launch {
                 if (!rejoin()) _status.value = _status.value.copy(state = RemoteState.GONE, at = SystemClock.elapsedRealtime())
             }
@@ -350,8 +393,14 @@ class Chromecast(
                 }
             }
             // While a song is loading, reports about the one before it are stale.
-            type == "MEDIA_STATUS" && (loadRequest == 0 || payload.optInt("requestId") == loadRequest) ->
-                payload.optJSONArray("status")?.optJSONObject(0)?.let(::mediaStatus)
+            type == "MEDIA_STATUS" -> payload.optJSONArray("status")?.optJSONObject(0)?.let { s ->
+                val answer = loadRequest != 0 && payload.optInt("requestId") == loadRequest
+                val session = s.optInt("mediaSessionId", 0)
+                // A receiver that numbers every song the same: then the number says nothing.
+                if (answer && session == retiredSession) retiredSession = 0
+                val stale = session != 0 && session == retiredSession
+                if (answer || (!stale && (loadRequest == 0 || idOf(s.optJSONObject("media")) == loadedId))) mediaStatus(s)
+            }
         }
         val id = payload.optInt("requestId", 0)
         if (id != 0) waiting[id]?.complete(payload)
@@ -373,6 +422,7 @@ class Chromecast(
             }
         }
         val currentItem = s.optInt("currentItemId", 0)
+        if (currentItem != 0) this.currentItem = currentItem
         val shown = idOf(s.optJSONObject("media"))
         if (currentItem != 0 && shown != null) idsByItem[currentItem] = shown
         (shown ?: idsByItem[currentItem])?.let { loadedId = it }
@@ -392,7 +442,9 @@ class Chromecast(
         // MEDIA_STATUS volume is the media session's gain, not device volume.
         // SET_VOLUME above controls the receiver; only RECEIVER_STATUS owns it.
         val volume = _status.value.volume
-        _status.value = RemoteStatus(state, position, SystemClock.elapsedRealtime(), volume, loadedId)
+        val length = s.optJSONObject("media")?.optDouble("duration", Double.NaN)?.takeIf { it.isFinite() && it > 0 }?.let { (it * 1000).toLong() }
+            ?: _status.value.durationMs.takeIf { _status.value.mediaId == loadedId } ?: 0L
+        _status.value = RemoteStatus(state, position, SystemClock.elapsedRealtime(), volume, loadedId, durationMs = length)
     }
 
     private fun runningApp(payload: JSONObject): JSONObject? {
@@ -431,10 +483,17 @@ class Chromecast(
         const val HEARTBEAT_MS = 5_000L
         const val POLL_MS = 1_000L
         const val REQUEST_WAIT_MS = 6_000L
-        const val LOAD_WAIT_MS = 20_000L
+        const val LOAD_WAIT_MS = 12_000L
         const val LAUNCH_WAIT_MS = 12_000L
+        /** No word from the device for this long, pings included, means the connection is dead. */
+        const val SILENT_MS = 11_000L
+        /** Reports come every second while a song is on: this long without one, and a skip is about to go nowhere. */
+        const val SUSPECT_MS = 4_000L
+        /** How long a song waits for a dropped connection to come back. */
+        const val RECONNECT_WAIT_MS = 15_000L
         /** Tries at picking a dropped connection back up, the n-th after n times this. */
-        const val REJOIN_TRIES = 4
+        const val REJOIN_TRIES = 5
+        const val REJOIN_FIRST_MS = 400L
         const val REJOIN_DELAY_MS = 1_500L
         /** How long before a song's end the device starts fetching the next one, in seconds. */
         const val PRELOAD_S = 20

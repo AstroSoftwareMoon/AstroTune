@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
 import android.net.wifi.WifiManager
+import android.os.PowerManager
 import androidx.media3.common.MediaItem
 import com.opentune.data.DebugLog as Log
 import com.opentune.data.Http
@@ -108,7 +109,9 @@ object Cast {
                 withContext(Dispatchers.IO) {
                     CastServer.start(app)
                     when (target.kind) {
-                        CastTarget.Kind.CHROMECAST -> Chromecast(target.name, target.host, target.port).also { it.connect() }
+                        CastTarget.Kind.CHROMECAST -> Chromecast(target.name, target.host, target.port).also {
+                            try { it.connect() } catch (e: Exception) { it.close(); throw e }
+                        }
                         CastTarget.Kind.DLNA -> target.dlna!!.let { Dlna(it.name, it.transportUrl, it.renderingUrl) }
                     }
                 }
@@ -139,6 +142,52 @@ object Cast {
     internal fun say(message: String) {
         _messages.tryEmit(message)
     }
+
+    /**
+     * True while the phone's player is only standing still for the device to catch up (a song
+     * loading on it, a stall, its last seconds): the music is still on, so the buttons say so.
+     */
+    val holding = MutableStateFlow(false)
+
+    /** Pauses for good while [holding], when the phone's own player is already standing still. */
+    @Volatile internal var pauseHeld: (() -> Unit)? = null
+
+    /** The pause button pressed while [holding]; true when that dealt with it. */
+    fun pauseWhileHolding(): Boolean {
+        if (!holding.value) return false
+        (pauseHeld ?: return false)()
+        return true
+    }
+
+    private var cpu: PowerManager.WakeLock? = null
+    private var wifi: WifiManager.WifiLock? = null
+
+    /**
+     * Keeps the phone's processor and Wi-Fi up while the device plays from it: the player does
+     * that only while it runs, and it stands still between songs. Without it, with the screen
+     * off, the song's bytes stopped coming part way and the next song never went out.
+     */
+    @Suppress("DEPRECATION")
+    @Synchronized
+    internal fun keepAwake(context: Context, on: Boolean) {
+        val app = context.applicationContext
+        runCatching {
+            if (on) {
+                val c = cpu ?: (app.getSystemService(Context.POWER_SERVICE) as PowerManager)
+                    .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "AstroTune:cast").apply { setReferenceCounted(false) }.also { cpu = it }
+                c.acquire(AWAKE_MS)
+                val w = wifi ?: (app.getSystemService(Context.WIFI_SERVICE) as WifiManager)
+                    .createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "AstroTune:cast").apply { setReferenceCounted(false) }.also { wifi = it }
+                w.acquire()
+            } else {
+                cpu?.takeIf { it.isHeld }?.release()
+                wifi?.takeIf { it.isHeld }?.release()
+            }
+        }.onFailure { Log.w(TAG, "couldn't ${if (on) "keep the phone awake" else "let the phone rest"}", it) }
+    }
+
+    /** The lock lets go by itself after this, in case nothing else does. */
+    private const val AWAKE_MS = 12 * 60 * 60 * 1000L
 
     // ---- What to send ---------------------------------------------------------
 

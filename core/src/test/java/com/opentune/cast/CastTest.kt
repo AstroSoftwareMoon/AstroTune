@@ -240,66 +240,173 @@ class CastTest {
         }
     }
 
-    /**
-     * The device gets the song with its neighbours as its own queue, and when it moves on by
-     * itself (its buttons, "Hey Google, next song") the report names the song it's on.
-     */
-    @Test fun chromecastQueueFollowsTheDevice() {
+    /** A Google Home as the protocol shows it: a session per load, a queue of its own, late reports about the song before. */
+    private class PretendHome {
         val server = ServerSocket(0)
-        val loaded = Collections.synchronizedList(mutableListOf<org.json.JSONObject>())
-        var push: ((org.json.JSONObject) -> Unit)? = null
-        thread(isDaemon = true) {
-            val sock = server.accept()
-            val input = java.io.DataInputStream(sock.getInputStream())
-            val output = java.io.DataOutputStream(sock.getOutputStream())
-            fun write(source: String, destination: String, ns: String, json: org.json.JSONObject) {
-                val bytes = CastFrames.encode(source, destination, ns, json.toString())
-                synchronized(output) { output.writeInt(bytes.size); output.write(bytes); output.flush() }
+        private class Item(val id: Int, val media: org.json.JSONObject)
+        private val queue = ArrayList<Item>()
+        private var current = 0
+        private var lastId = 0
+        private var session = 0
+        private var state = "IDLE"
+        @Volatile private var output: java.io.DataOutputStream? = null
+        @Volatile var socket: java.net.Socket? = null
+        @Volatile var refuse = false
+        private val media = "urn:x-cast:com.google.cast.media"
+
+        init {
+            thread(isDaemon = true) {
+                while (!server.isClosed) {
+                    val s = runCatching { server.accept() }.getOrNull() ?: break
+                    socket = s
+                    thread(isDaemon = true) { runCatching { serve(s) } }
+                }
             }
+        }
+
+        private fun send(source: String, ns: String, json: org.json.JSONObject) {
+            val out = output ?: return
+            val bytes = CastFrames.encode(source, "sender-0", ns, json.toString())
+            synchronized(out) { out.writeInt(bytes.size); out.write(bytes); out.flush() }
+        }
+
+        private fun idOf(item: Item) = item.media.getJSONObject("customData").getString("id")
+        fun songs() = synchronized(this) { queue.map(::idOf) }
+
+        private fun report(request: Int, of: Int = session, saying: String = state) = synchronized(this) {
+            val at = queue.indexOfFirst { it.id == current }
+            val near = queue.filterIndexed { i, _ -> i in at - 1..at + 1 }
+            send("web-5", media, org.json.JSONObject().put("type", "MEDIA_STATUS").put("requestId", request).put("status", org.json.JSONArray().put(
+                org.json.JSONObject().put("mediaSessionId", of).put("playerState", saying).put("currentTime", 0.0).put("currentItemId", current)
+                    .put("media", queue.getOrNull(at)?.media)
+                    .put("items", org.json.JSONArray(near.map { org.json.JSONObject().put("itemId", it.id).put("media", it.media) })),
+            )))
+        }
+
+        /** The device goes along its queue by itself: a song's end, its buttons, "Hey Google, next song". */
+        fun move(by: Int) {
+            synchronized(this) { current = queue[queue.indexOfFirst { it.id == current } + by].id; state = "PLAYING" }
+            report(0)
+        }
+
+        private fun serve(s: java.net.Socket) {
+            val input = java.io.DataInputStream(s.getInputStream())
+            output = java.io.DataOutputStream(s.getOutputStream())
             val app = org.json.JSONObject().put("appId", "CC1AD845").put("transportId", "web-5").put("sessionId", "s-1")
-            runCatching {
-                while (true) {
-                    val frame = CastFrames.decode(ByteArray(input.readInt()).also(input::readFully))
-                    val json = org.json.JSONObject(frame.payload!!)
-                    val id = json.optInt("requestId")
-                    when (json.getString("type")) {
-                        "LAUNCH", "GET_STATUS" -> if (frame.namespace.endsWith("receiver")) write(frame.destination, frame.source, frame.namespace,
-                            org.json.JSONObject().put("type", "RECEIVER_STATUS").put("requestId", id).put("status", org.json.JSONObject().put("applications", org.json.JSONArray().put(app))))
-                        "QUEUE_LOAD" -> {
-                            loaded += json
-                            val items = json.getJSONArray("items")
-                            val list = org.json.JSONArray()
-                            for (i in 0 until items.length()) list.put(org.json.JSONObject().put("itemId", i + 1).put("media", items.getJSONObject(i).getJSONObject("media")))
-                            val start = json.getInt("startIndex")
-                            write(frame.destination, frame.source, frame.namespace, org.json.JSONObject().put("type", "MEDIA_STATUS").put("requestId", id)
-                                .put("status", org.json.JSONArray().put(org.json.JSONObject().put("mediaSessionId", 7).put("playerState", "PLAYING")
-                                    .put("currentTime", 0.0).put("currentItemId", start + 1).put("items", list))))
-                            push = { status -> write("web-5", frame.source, frame.namespace, status) }
-                        }
+            while (true) {
+                val frame = CastFrames.decode(ByteArray(input.readInt()).also(input::readFully))
+                val json = org.json.JSONObject(frame.payload!!)
+                val id = json.optInt("requestId")
+                val type = json.getString("type")
+                when {
+                    frame.namespace.endsWith("receiver") -> send("receiver-0", frame.namespace, org.json.JSONObject().put("type", "RECEIVER_STATUS").put("requestId", id)
+                        .put("status", org.json.JSONObject().put("applications", org.json.JSONArray().put(app))))
+                    type == "LOAD" && refuse -> { refuse = false; send("web-5", media, org.json.JSONObject().put("type", "LOAD_FAILED").put("requestId", id)) }
+                    type == "LOAD" -> {
+                        val before = queue.toList()
+                        val old = session
+                        synchronized(this) { session++; queue.clear(); queue += Item(++lastId, json.getJSONObject("media")); current = lastId; state = "PLAYING" }
+                        report(id)
+                        if (before.isNotEmpty()) send("web-5", media, org.json.JSONObject().put("type", "MEDIA_STATUS").put("requestId", 0).put("status", org.json.JSONArray().put(
+                            org.json.JSONObject().put("mediaSessionId", old).put("playerState", "IDLE").put("idleReason", "INTERRUPTED").put("media", before.first().media))))
+                    }
+                    type == "GET_STATUS" -> report(id)
+                    type == "QUEUE_GET_ITEM_IDS" -> send("web-5", media, org.json.JSONObject().put("type", "QUEUE_ITEM_IDS").put("requestId", id)
+                        .put("itemIds", org.json.JSONArray(queue.map { it.id })))
+                    type == "QUEUE_REMOVE" -> {
+                        val gone = json.getJSONArray("itemIds").let { l -> (0 until l.length()).map(l::getInt) }
+                        synchronized(this) { queue.removeAll { it.id in gone } }
+                        report(id)
+                    }
+                    type == "QUEUE_INSERT" -> {
+                        val more = json.getJSONArray("items").let { l -> (0 until l.length()).map { Item(++lastId, l.getJSONObject(it).getJSONObject("media")) } }
+                        synchronized(this) { queue.addAll(if (json.has("insertBefore")) queue.indexOfFirst { it.id == json.getInt("insertBefore") } else queue.size, more) }
+                        report(id)
                     }
                 }
             }
         }
-        val cast = Chromecast("Salón", "127.0.0.1", server.localPort, plain = true)
-        fun media(id: String) = CastMedia(id, "http://phone/s/$id.m4a", "audio/mp4", id, "A", null, null, 200_000)
+    }
+
+    private fun song(id: String) = CastMedia(id, "http://phone/s/$id.m4a", "audio/mp4", id, "A", null, null, 200_000)
+
+    private fun until(what: String, test: () -> Boolean) {
+        val deadline = System.currentTimeMillis() + 10_000
+        while (System.currentTimeMillis() < deadline && !test()) Thread.sleep(20)
+        assertTrue(what, test())
+    }
+
+    /**
+     * The device gets the songs either side of the one playing as its own queue, and when it
+     * moves on by itself (its buttons, "Hey Google, next song") the report names the song it's on.
+     */
+    @Test fun chromecastQueueFollowsTheDevice() {
+        val home = PretendHome()
+        val cast = Chromecast("Salón", "127.0.0.1", home.server.localPort, plain = true)
         try {
             runBlocking {
                 cast.connect()
-                cast.loadQueue(media("before"), media("now"), listOf(media("next"), media("after")), 0, play = true)
+                cast.load(song("now"), 0, play = true)
+                assertEquals(listOf("now"), home.songs())
+                assertTrue(cast.setNeighbours(song("before"), listOf(song("next"), song("after"))))
+                assertEquals(listOf("before", "now", "next", "after"), home.songs())
+                // One put in between by hand.
+                assertTrue(cast.setNeighbours(song("before"), listOf(song("new"), song("next"))))
+                assertEquals(listOf("before", "now", "new", "next"), home.songs())
+                home.move(1)
+                until("the device's own move is seen") { cast.status.value.mediaId == "new" }
+                assertTrue(cast.setNeighbours(song("now"), listOf(song("next"), song("last"))))
+                assertEquals(listOf("now", "new", "next", "last"), home.songs())
+                home.move(-1)
+                until("and back") { cast.status.value.mediaId == "now" }
             }
-            val sent = loaded.single()
-            assertEquals(4, sent.getJSONArray("items").length())
-            assertEquals(1, sent.getInt("startIndex"))
-            assertEquals("now", cast.status.value.mediaId)
-            // The device skips on by itself: its report names only its own queue item.
-            push!!(org.json.JSONObject().put("type", "MEDIA_STATUS").put("requestId", 0)
-                .put("status", org.json.JSONArray().put(org.json.JSONObject().put("mediaSessionId", 7).put("playerState", "BUFFERING").put("currentTime", 0.0).put("currentItemId", 3))))
-            val deadline = System.currentTimeMillis() + 5_000
-            while (System.currentTimeMillis() < deadline && cast.status.value.mediaId != "next") Thread.sleep(50)
-            assertEquals("next", cast.status.value.mediaId)
         } finally {
             cast.close()
-            server.close()
+            home.server.close()
+        }
+    }
+
+    /** A skip isn't undone by a late report about the song it left, and a refusal is an error, not a wait. */
+    @Test fun chromecastSkipsAreFinal() {
+        val home = PretendHome()
+        val cast = Chromecast("Salón", "127.0.0.1", home.server.localPort, plain = true)
+        try {
+            runBlocking {
+                cast.connect()
+                cast.load(song("one"), 0, play = true)
+                cast.load(song("two"), 0, play = true)
+                Thread.sleep(300)
+                assertEquals("two", cast.status.value.mediaId)
+                assertEquals(RemoteState.PLAYING, cast.status.value.state)
+                home.refuse = true
+                cast.load(song("three"), 0, play = true)
+                assertEquals(RemoteState.ERROR, cast.status.value.state)
+                cast.load(song("three"), 0, play = true)
+                assertEquals(RemoteState.PLAYING, cast.status.value.state)
+                assertEquals(listOf("three"), home.songs())
+            }
+        } finally {
+            cast.close()
+            home.server.close()
+        }
+    }
+
+    /** The song playing stays up however many are handed over after it: it used to be dropped, cutting it off half way. */
+    @Test fun keepsTheSongPlayingUp() {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        CastServer.start(context)
+        try {
+            val file = File.createTempFile("song", ".m4a").apply { writeBytes(ByteArray(100)); deleteOnExit() }
+            fun publish() = CastServer.publish(CastServer.Source.OnPhone(file, "audio/mp4"), InetAddress.getLoopbackAddress())
+            val playing = publish()
+            val http = OkHttpClient()
+            repeat(200) {
+                publish()
+                if (it % 20 == 0) http.newCall(Request.Builder().url(playing).header("Range", "bytes=10-19").build()).execute().use { r -> assertEquals(206, r.code) }
+            }
+            http.newCall(Request.Builder().url(playing).build()).execute().use { assertEquals(200, it.code) }
+        } finally {
+            CastServer.stop()
         }
     }
 

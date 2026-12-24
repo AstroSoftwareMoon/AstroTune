@@ -111,6 +111,12 @@ class PlayerConnection(private val context: Context) {
         // this side hears of the player's state a moment late, so the spinner came and went.
         val switching = PlaybackRequests.switchingStream || now - PlaybackRequests.switchEndedAt < SWITCH_SETTLE_MS
         val buffering = stalled && bufferingSince != 0L && now - bufferingSince >= if (switching) SWITCH_STALL_MS else STALL_MS
+        // Casting, the phone's own silent copy stalling or failing isn't something anyone hears.
+        if (com.opentune.cast.Cast.session.value?.receiver != null) {
+            _isBuffering.value = false
+            _loadingMessage.value = null
+            return
+        }
         val waiting = player.playWhenReady && (buffering || player.playerError != null)
         _isBuffering.value = waiting && buffering && online
         _loadingMessage.value = when {
@@ -227,6 +233,7 @@ class PlayerConnection(private val context: Context) {
         connectionWatch = scope.launch {
             // A mix starting or ending changes the song shown.
             launch { MixState.showing.collect { if (controller === newController) refresh(newController) } }
+            launch { com.opentune.cast.Cast.holding.collect { if (controller === newController) refresh(newController) } }
             while (controller === newController) {
                 refreshLoading(newController)
                 kotlinx.coroutines.delay(LOADING_TICK_MS)
@@ -265,7 +272,9 @@ class PlayerConnection(private val context: Context) {
         // Buffering on the way, with playback meant to go on (a quality switch
         // loading its stream, a stall), still counts as playing: the button
         // flipped to play and back for that moment at every upgrade.
-        _isPlaying.value = player.isPlaying || (player.playWhenReady && player.playbackState == Player.STATE_BUFFERING)
+        // So does standing still while a cast device takes a song in.
+        _isPlaying.value = player.isPlaying || (player.playWhenReady && player.playbackState == Player.STATE_BUFFERING) ||
+            com.opentune.cast.Cast.holding.value
         _isSounding.value = player.isPlaying
         // A quality switch rebuffers the main player while the song plays on (another player
         // sounding it, or a moment's silence between streams): no spinner on the button for that.
@@ -538,6 +547,7 @@ class PlayerConnection(private val context: Context) {
 
     fun togglePlayPause() {
         val controller = controller ?: return
+        if (com.opentune.cast.Cast.pauseWhileHolding()) return
         if (controller.playWhenReady && (controller.playerError == null || !AppSettings.isOnline())) {
             controller.pause()
         } else {
@@ -554,6 +564,7 @@ class PlayerConnection(private val context: Context) {
     }
 
     fun pause() {
+        if (com.opentune.cast.Cast.pauseWhileHolding()) return
         controller?.pause()
     }
 

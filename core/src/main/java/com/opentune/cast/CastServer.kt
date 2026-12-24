@@ -12,7 +12,6 @@ import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.util.UUID
-import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import kotlinx.coroutines.runBlocking
 import okhttp3.Request
@@ -47,7 +46,13 @@ object CastServer {
 
     private var server: ServerSocket? = null
     private val pool = Executors.newCachedThreadPool()
-    private val sources = ConcurrentHashMap<String, Source>()
+    /**
+     * The songs that can be fetched, least recently asked for first. The device holds a queue, so
+     * the one playing, the ones after it and the one before all have to stay: only eight were
+     * kept, dropped in no particular order, and the song playing (or the next one) could go,
+     * which cut it off half way or left silence.
+     */
+    private val sources = LinkedHashMap<String, Source>(16, 0.75f, true)
     private lateinit var app: Context
 
     /** Starts listening if it isn't; returns the port. */
@@ -70,16 +75,17 @@ object CastServer {
     fun stop() {
         runCatching { server?.close() }
         server = null
-        sources.clear()
+        synchronized(sources) { sources.clear() }
     }
 
     /** Puts [source] up and returns its address as seen from [host] (the phone's address on the device's network). */
     fun publish(source: Source, host: InetAddress): String {
         val port = server?.localPort ?: error("not started")
-        // Only a few songs need to be reachable at once: the one playing and the one before.
-        if (sources.size > 8) sources.keys.take(sources.size - 8).forEach(sources::remove)
         val token = UUID.randomUUID().toString().replace("-", "")
-        sources[token] = source
+        synchronized(sources) {
+            sources[token] = source
+            while (sources.size > MAX_SOURCES) sources.remove(sources.keys.first())
+        }
         val ext = when (source.contentType) {
             "audio/mp4" -> "m4a"
             "audio/webm" -> "webm"
@@ -105,8 +111,9 @@ object CastServer {
         val (method, path) = requestLine.split(' ').let { (it.getOrNull(0) ?: "") to (it.getOrNull(1) ?: "") }
         val out = s.getOutputStream()
         val token = path.removePrefix("/s/").substringBefore('.').substringBefore('?')
-        val source = sources[token]
+        val source = synchronized(sources) { sources[token] }
         if (source == null || (method != "GET" && method != "HEAD")) {
+            if (source == null) Log.w(TAG, "asked for a song no longer up")
             respond(out, "404 Not Found", mapOf("Content-Length" to "0"))
             return
         }
@@ -200,8 +207,8 @@ object CastServer {
                 }
             }.getOrDefault(false) && at > before
             if (ok) { failures = 0; continue }
-            if (++failures > 5) return
-            Thread.sleep(300L * failures)
+            if (++failures > MAX_PIECE_FAILURES) return
+            Thread.sleep(minOf(300L * failures, 2_000L))
             if (fresh || failures >= 2) {
                 address = runCatching { runBlocking { source.open(true) } }.getOrNull() ?: address
                 fresh = false
@@ -224,6 +231,9 @@ object CastServer {
     }
 
     private const val PIECE = 1024L * 1024L
+    /** Tries at one piece before the device is left to ask again: about fifteen seconds, which its buffer covers. */
+    private const val MAX_PIECE_FAILURES = 10
+    private const val MAX_SOURCES = 60
 
     private fun respond(out: OutputStream, status: String, headers: Map<String, String>) {
         val text = buildString {

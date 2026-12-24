@@ -546,7 +546,23 @@ class PlaybackService : MediaLibraryService() {
         ).also { it.start() }
         dsp.meter = true
         // Casting: the device follows this player while one is connected.
-        castMirror = CastMirror(context, player, scope)
+        castMirror = CastMirror(
+            context, player, scope,
+            casting = { on ->
+                // The device decides when a song is over: the phone's copy waits for it at its end.
+                player.pauseAtEndOfMediaItems = on || SleepTimer.state.value is SleepTimer.State.EndOfTrack
+                // The phone makes no sound, so a video opened on it, a call or headphones
+                // unplugged from it are nothing to stop the speaker for.
+                player.setAudioAttributes(player.audioAttributes, !on)
+                player.setHandleAudioBecomingNoisy(!on)
+                // A better stream for the silent copy is no use, and its switch moved the speaker too.
+                if (on) {
+                    upgradeJob?.cancel()
+                    NerdStats.onUpgrade(null)
+                }
+            },
+            stopAtEnd = { SleepTimer.state.value is SleepTimer.State.EndOfTrack },
+        )
         scope.launch {
             com.opentune.cast.Cast.session.map { it?.receiver }.distinctUntilChanged().collect { r ->
                 if (r != null) {
@@ -735,7 +751,8 @@ class PlaybackService : MediaLibraryService() {
      */
     private suspend fun runSleepTimer(player: ExoPlayer) {
         SleepTimer.state.collectLatest { state ->
-            player.pauseAtEndOfMediaItems = state is SleepTimer.State.EndOfTrack
+            player.pauseAtEndOfMediaItems = state is SleepTimer.State.EndOfTrack || castMirror?.active == true
+            castMirror?.queueChanged()
             try {
                 when (state) {
                     is SleepTimer.State.At -> {
@@ -754,11 +771,16 @@ class PlaybackService : MediaLibraryService() {
                             }
                         }
                         player.pause()
+                        castMirror?.stopPlaying()
                         SleepTimer.cancel()
                     }
                     SleepTimer.State.EndOfTrack -> {
                         // The last seconds of the song fade out, then pauseAtEndOfMediaItems pauses.
-                        val stopped = scope.launch { playWhenReadyFlow(player).first { !it } }
+                        // While casting the phone also stands still for the device now and then: only a real stop counts.
+                        val stopped = scope.launch {
+                            val mirror = castMirror?.takeIf { it.active }
+                            if (mirror != null) mirror.playing.first { !it } else playWhenReadyFlow(player).first { !it }
+                        }
                         while (stopped.isActive) {
                             val left = player.duration - player.currentPosition
                             if (AppSettings.playback.value.sleepWindDown && player.duration > 0 && left in 0 until END_FADE_MS) {
@@ -1109,7 +1131,7 @@ class PlaybackService : MediaLibraryService() {
             val rendition = item?.localConfiguration?.uri?.let(::externalStreamKeyOf)?.let { ExternalStreams.get(item.mediaId, it) }
             // During a replacement the tracks callback can still describe the old AAC/Opus
             // period. awaitUpgradeReady owns validation until the new decoder is ready.
-            if (!swapRamping && swappingTo != item?.mediaId && rendition?.addonId != null && format.sampleMimeType != null &&
+            if (castMirror?.active != true && !swapRamping && swappingTo != item?.mediaId && rendition?.addonId != null && format.sampleMimeType != null &&
                 format.sampleMimeType !in setOf("audio/flac", "audio/alac", "audio/raw")) {
                 val rejectedItem = item ?: return
                 val rejectedUri = rejectedItem.localConfiguration?.uri
@@ -1463,6 +1485,7 @@ class PlaybackService : MediaLibraryService() {
     ) {
         upgradeJob?.cancel()
         NerdStats.onUpgrade(null)
+        if (castMirror?.active == true) return
         if (!force && !AppSettings.playback.value.qualityUpgrade && !ExternalStreams.allowed()) return
         val player = mediaSession?.player as? ExoPlayer ?: return
         val item = player.currentMediaItem ?: return
@@ -1614,6 +1637,7 @@ class PlaybackService : MediaLibraryService() {
             val id = item.mediaId
             val now = SystemClock.elapsedRealtime()
             if (id != song) { song = id; tries = 0; lastAt = now - GUARD_GAP_MS }
+            if (castMirror?.active == true) continue
             if (!player.isPlaying || upgradeJob?.isActive == true || swappingTo != null || swapRamping || crossfade?.blending == true) continue
             if (!isYouTubeId(id) || Podcasts.isEpisode(id)) continue
             val raw = item.localConfiguration?.uri ?: continue
@@ -2704,7 +2728,7 @@ class PlaybackService : MediaLibraryService() {
      */
     private fun watchStall(state: Int) {
         stallJob?.cancel()
-        if (state != Player.STATE_BUFFERING) return
+        if (state != Player.STATE_BUFFERING || castMirror?.active == true) return
         val player = mediaSession?.player as? ExoPlayer ?: return
         val item = player.currentMediaItem ?: return
         val uri = item.localConfiguration?.uri ?: return
@@ -2765,6 +2789,9 @@ class PlaybackService : MediaLibraryService() {
     private var offlineRecovery: Job? = null
 
     private fun recover(error: PlaybackException) {
+        // Casting, the speaker plays its own copy: this one failing is no reason to touch it, let
+        // alone to skip the song it's in the middle of.
+        if (castMirror?.phoneFailed() == true) return
         val player = mediaSession?.player as? ExoPlayer ?: return
         val item = player.currentMediaItem ?: return
         val mediaId = item.mediaId

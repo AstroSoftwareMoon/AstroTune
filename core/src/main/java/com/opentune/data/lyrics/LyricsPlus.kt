@@ -133,15 +133,19 @@ object LyricsPlus {
                 .replace(Regex("\\s+"), " ").trim().takeIf { it.isNotEmpty() }
             val singer = ((item["element"] as? JsonObject)?.get("singer") as? JsonPrimitive)?.contentOrNull
             val voice = voices[singer] ?: VOICE_LEAD
-            if (wordType && words.size >= 2) LyricLine(start, end, text, words, wordSynced = true, voice = voice, background = background)
+            if (words.size >= 2) LyricLine(start, end, text, words, wordSynced = true, voice = voice, background = background)
             else LyricLine(start, end, text, LrcParser.spreadWords(text, start, end), wordSynced = false, voice = voice, background = background)
         }
         if (lines.isEmpty()) return null
+        // Lines timed as a whole can come in pieces too, and the pieces without their spaces.
+        val shown = if (wordType) lines else LyricsQuality.spaced(lines).map { l ->
+            if (!l.wordSynced) l else l.copy(words = LrcParser.spreadWords(l.text, l.startMs, l.endMs), wordSynced = false)
+        }
         val parts = (meta?.get("songParts") as? JsonArray).orEmpty().filterIsInstance<JsonObject>().mapNotNull { p ->
             val at = p.long("time") ?: return@mapNotNull null
             SongPart((p["name"] as? JsonPrimitive)?.contentOrNull.orEmpty(), at, at + (p.long("duration") ?: 0))
         }
-        return Lyrics.Synced(lines, "LyricsPlus", parts, recordingMs = total?.takeIf { it > 0 } ?: 0)
+        return Lyrics.Synced(shown, "LyricsPlus", parts, recordingMs = total?.takeIf { it > 0 } ?: 0)
     }
 
     /**
